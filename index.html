@@ -1,0 +1,3621 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>vNDVI Life-Cycle Mapper</title>
+    <!-- Site Icon / Favicon -->
+    <link rel="icon" type="image/png" href="slsu-logo.png">
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+    <!-- Font Awesome for icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --font-sans: 'Space Grotesk', 'Segoe UI', Tahoma, sans-serif;
+            --ink: #1c2730;
+            --muted: #5c6975;
+            --accent: #1f7a7a;
+            --accent-strong: #145f5f;
+            --accent-warm: #c7742f;
+            --accent-soft: #e7f4f0;
+            --surface: rgba(255, 255, 255, 0.92);
+            --surface-strong: #ffffff;
+            --border: rgba(30, 43, 43, 0.12);
+            --shadow-lg: 0 20px 50px rgba(23, 34, 39, 0.12);
+            --shadow-md: 0 12px 30px rgba(23, 34, 39, 0.10);
+            --shadow-sm: 0 6px 18px rgba(23, 34, 39, 0.10);
+            --radius-lg: 8px;
+            --radius-md: 8px;
+            --sidebar-width: 280px;
+            --panel-height: clamp(260px, 38vh, 420px);
+            --map-top-expanded: calc(var(--panel-height) + 1rem);
+            --map-top-collapsed: clamp(76px, 8vh, 120px);
+        }
+
+        body {
+            font-family: var(--font-sans);
+            background:
+                linear-gradient(135deg, rgba(31, 122, 122, 0.05), rgba(47, 111, 176, 0.04)),
+                #f4f7f4;
+            min-height: 100vh;
+            overflow-x: hidden;
+            color: var(--ink);
+            position: relative;
+        }
+
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background-image:
+                linear-gradient(rgba(28, 39, 48, 0.035) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(28, 39, 48, 0.035) 1px, transparent 1px);
+            background-size: 42px 42px;
+            mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent 70%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .container {
+            display: flex;
+            min-height: 100vh;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Side Navigation */
+        .sidebar {
+            width: var(--sidebar-width);
+            background: var(--surface);
+            backdrop-filter: blur(10px);
+            box-shadow: 10px 0 40px rgba(16, 24, 28, 0.12);
+            position: fixed;
+            height: 100vh;
+            left: 0;
+            top: 0;
+            z-index: 1000;
+            transition: transform 0.3s ease;
+            overflow-y: auto;
+            border-right: 1px solid var(--border);
+        }
+
+        .sidebar.collapsed {
+            transform: translateX(-100%);
+        }
+
+        .sidebar-header {
+            padding: 2rem 1.5rem;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.25);
+            background: linear-gradient(135deg, #1f7a7a 0%, #2a8f85 100%);
+            color: #fefcf8;
+        }
+
+        .sidebar-header h1 {
+            font-size: 1.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+        }
+
+        .sidebar-logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+        }
+
+        .sidebar-logo img {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: #ffffff;
+            padding: 4px;
+            object-fit: contain;
+            box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.6);
+        }
+
+        .sidebar-header p {
+            font-size: 0.9rem;
+            opacity: 0.9;
+        }
+
+        .nav-menu {
+            padding: 1rem 0;
+        }
+
+        .nav-item {
+            margin: 0.5rem 0;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            padding: 1rem 1.5rem;
+            color: var(--muted);
+            text-decoration: none;
+            transition: all 0.3s ease;
+            border-left: 3px solid transparent;
+            position: relative;
+        }
+
+        .nav-link:hover {
+            background: rgba(31, 122, 122, 0.08);
+            color: var(--accent-strong);
+            border-left-color: var(--accent);
+        }
+
+        .nav-link.active {
+            background: var(--accent-soft);
+            color: var(--accent-strong);
+            border-left-color: var(--accent);
+            font-weight: 600;
+        }
+
+        .nav-link i {
+            margin-right: 1rem;
+            width: 20px;
+            text-align: center;
+        }
+
+        /* Main Content */
+        .main-content {
+            flex: 1;
+            margin-left: var(--sidebar-width);
+            transition: margin-left 0.3s ease;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .main-content.expanded {
+            margin-left: 0;
+        }
+
+        /* Header */
+        .header {
+            background: rgba(255, 255, 255, 0.9);
+            backdrop-filter: blur(10px);
+            padding: 1rem 2rem;
+            box-shadow: 0 10px 24px rgba(23, 34, 39, 0.08);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .menu-toggle {
+            display: none;
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            color: var(--muted);
+            cursor: pointer;
+        }
+
+        .header-title {
+            font-size: 1.5rem;
+            font-weight: 600;
+            color: var(--ink);
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .user-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #1f7a7a 0%, #c7742f 100%);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+        }
+
+        /* Content Sections */
+        .content-section {
+            display: none;
+            padding: 0;
+            height: calc(100vh - 80px);
+            overflow: hidden;
+            position: relative;
+        }
+
+        .content-section.active {
+            display: block;
+            animation: section-reveal 0.4s ease;
+        }
+
+        .content-section.scrollable {
+            overflow-y: auto;
+            padding: 1.5rem;
+            scrollbar-gutter: stable;
+        }
+
+        .content-section.map-layout {
+            padding: 1rem;
+            overflow: hidden;
+        }
+
+        .content-section.map-layout.active {
+            display: block;
+        }
+
+        @keyframes section-reveal {
+            0% {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            100% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Dashboard Section */
+        .dashboard {
+            background: var(--surface-strong);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--border);
+        }
+
+        .dashboard-hero {
+            display: grid;
+            grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+            gap: 1.25rem;
+            align-items: stretch;
+            margin-bottom: 1.5rem;
+        }
+
+        .dashboard-copy {
+            background:
+                linear-gradient(135deg, rgba(31, 122, 122, 0.12), rgba(47, 111, 176, 0.08)),
+                #ffffff;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 1.5rem;
+        }
+
+        .dashboard-copy h2 {
+            color: var(--ink);
+            font-size: clamp(1.7rem, 3vw, 2.6rem);
+            line-height: 1.05;
+            margin-bottom: 0.75rem;
+            letter-spacing: 0;
+        }
+
+        .dashboard-copy p {
+            color: var(--muted);
+            line-height: 1.65;
+            max-width: 720px;
+        }
+
+        .dashboard-panel {
+            background: #1c2730;
+            color: #ffffff;
+            border-radius: var(--radius-lg);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            min-height: 220px;
+            box-shadow: var(--shadow-sm);
+        }
+
+        .dashboard-panel small {
+            color: rgba(255, 255, 255, 0.74);
+            line-height: 1.6;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .stat-card {
+            background: #ffffff;
+            border: 1px solid var(--border);
+            color: var(--ink);
+            padding: 1.5rem;
+            border-radius: 10px;
+            text-align: left;
+            box-shadow: var(--shadow-sm);
+            animation: float-in 0.5s ease both;
+        }
+
+        .stat-card:nth-child(1) { border-top: 4px solid #1a9850; }
+        .stat-card:nth-child(2) { border-top: 4px solid #2f6fb0; }
+        .stat-card:nth-child(3) { border-top: 4px solid #c7742f; }
+        .stat-card:nth-child(4) { border-top: 4px solid #d73027; }
+
+        .stat-card:nth-child(1) { animation-delay: 0.05s; }
+        .stat-card:nth-child(2) { animation-delay: 0.12s; }
+        .stat-card:nth-child(3) { animation-delay: 0.18s; }
+        .stat-card:nth-child(4) { animation-delay: 0.24s; }
+
+        @keyframes float-in {
+            from {
+                opacity: 0;
+                transform: translateY(12px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .stat-card h3 {
+            font-size: 2rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--ink);
+        }
+
+        .stat-card p {
+            color: var(--muted);
+            opacity: 1;
+        }
+
+        /* Map Section */
+        .map-container {
+            background: var(--surface-strong);
+            border-radius: var(--radius-lg);
+            padding: 0;
+            box-shadow: var(--shadow-lg);
+            margin: 0;
+            position: absolute;
+            inset: 1rem;
+            min-height: 0;
+            z-index: 1;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            transition: box-shadow 0.3s ease;
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            border-radius: var(--radius-lg);
+            border: none;
+            overflow: hidden;
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        .map-controls {
+            display: none;
+        }
+
+        .map-controls::-webkit-scrollbar {
+            height: 4px;
+        }
+
+        .map-controls::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 2px;
+        }
+
+        .map-controls::-webkit-scrollbar-thumb {
+            background: #c1c1c1;
+            border-radius: 2px;
+        }
+
+        .leaflet-top,
+        .leaflet-bottom {
+            z-index: 600;
+        }
+
+        .map-toolbox {
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 0.75rem;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+            min-width: 200px;
+        }
+
+        .map-toolbox .tool-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            font-size: 0.78rem;
+            color: var(--muted);
+        }
+
+        .map-toolbox .tool-row label {
+            font-weight: 600;
+            color: var(--ink);
+        }
+
+        .map-toolbox input[type="range"] {
+            width: 100%;
+        }
+
+        .map-coords {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.4rem 0.6rem;
+            font-size: 0.75rem;
+            color: var(--muted);
+            box-shadow: var(--shadow-sm);
+        }
+
+        .local-tiff-panel {
+            display: grid;
+            grid-template-columns: minmax(200px, 0.75fr) minmax(300px, 1.25fr);
+            gap: 0.75rem;
+            padding: 0.75rem;
+            background: #ffffff;
+            border: 1px solid rgba(31, 122, 122, 0.18);
+            border-radius: var(--radius-md);
+            align-items: stretch;
+        }
+
+        .file-drop {
+            border: 2px dashed rgba(31, 122, 122, 0.45);
+            border-radius: var(--radius-md);
+            min-height: 100%;
+            padding: 0.75rem;
+            background: #ffffff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+        }
+
+        .file-drop:hover {
+            border-color: var(--accent);
+            box-shadow: var(--shadow-sm);
+            transform: translateY(-1px);
+        }
+
+        .file-drop input {
+            display: none;
+        }
+
+        .file-drop i {
+            color: var(--accent);
+            font-size: 1.35rem;
+        }
+
+        .file-drop-icon {
+            width: 38px;
+            height: 38px;
+            border-radius: 8px;
+            background: var(--accent-soft);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+        }
+
+        .file-name {
+            color: var(--ink);
+            font-size: 0.9rem;
+            font-weight: 600;
+            word-break: break-word;
+        }
+
+        .file-hint {
+            color: var(--muted);
+            font-size: 0.72rem;
+            margin-top: 0.2rem;
+        }
+
+        .workspace-main {
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            min-width: 0;
+        }
+
+        .band-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(72px, 1fr));
+            gap: 0.45rem;
+            margin-bottom: 0;
+        }
+
+        .band-chip {
+            background: #ffffff;
+            border: 1px solid var(--border);
+            border-left: 4px solid var(--accent);
+            border-radius: var(--radius-md);
+            padding: 0.45rem 0.55rem;
+            min-width: 0;
+        }
+
+        .band-chip.red {
+            border-left-color: #d73027;
+        }
+
+        .band-chip.green {
+            border-left-color: #1a9850;
+        }
+
+        .band-chip.blue {
+            border-left-color: #2f6fb0;
+        }
+
+        .band-chip span {
+            display: block;
+            color: var(--muted);
+            font-size: 0.72rem;
+            line-height: 1.2;
+        }
+
+        .band-chip strong {
+            display: block;
+            color: var(--ink);
+            font-size: 0.82rem;
+            line-height: 1.25;
+            margin-top: 0.15rem;
+        }
+
+        .button-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            align-items: center;
+        }
+
+        .primary-actions .map-btn:first-child {
+            flex: 1 1 170px;
+            justify-content: center;
+        }
+
+        .ghost-btn {
+            background: #ffffff;
+            color: var(--accent-strong);
+            border: 1px solid rgba(31, 122, 122, 0.28);
+            box-shadow: none;
+        }
+
+        .ghost-btn:disabled,
+        .map-btn:disabled {
+            cursor: not-allowed;
+            opacity: 0.55;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .tiff-status {
+            margin-top: 0;
+            padding: 0.5rem 0.65rem;
+            border-radius: var(--radius-md);
+            background: #ffffff;
+            border: 1px solid var(--border);
+            color: var(--muted);
+            font-size: 0.76rem;
+        }
+
+        .tiff-stats {
+            margin-top: 0.45rem;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 0.4rem;
+        }
+
+        .tiff-stat {
+            background: #ffffff;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            padding: 0.5rem;
+        }
+
+        .tiff-stat strong {
+            display: block;
+            color: var(--ink);
+            font-size: 0.82rem;
+        }
+
+        .tiff-stat span {
+            color: var(--muted);
+            font-size: 0.68rem;
+        }
+
+        .layer-stack {
+            margin-top: 0;
+            padding: 1rem;
+            background: #f6fbfa;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+        }
+
+        .layer-stack-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .layer-stack-header h4 {
+            margin: 0;
+            font-size: 0.95rem;
+            color: var(--ink);
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .layer-stack-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            max-height: 200px;
+            overflow-y: auto;
+            padding-right: 0.25rem;
+        }
+
+        .layer-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.6rem 0.75rem;
+            background: #ffffff;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+        }
+
+        .layer-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .layer-name {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--ink);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .layer-url {
+            font-size: 0.75rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .layer-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .mini-btn {
+            border: none;
+            border-radius: 6px;
+            padding: 0.35rem 0.6rem;
+            font-size: 0.75rem;
+            cursor: pointer;
+            color: white;
+            background: var(--accent);
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            box-shadow: 0 6px 12px rgba(23, 34, 39, 0.12);
+        }
+
+        .mini-btn.secondary {
+            background: #64748b;
+        }
+
+        .mini-btn.danger {
+            background: #f56565;
+        }
+
+
+        /* Rice life-cycle legend */
+        .vndvi-legend {
+            background: rgba(255, 255, 255, 0.95);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.75rem;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+            font-size: 12px;
+            color: var(--ink);
+            min-width: 215px;
+        }
+        .vndvi-legend .legend-title {
+            font-weight: 700;
+            color: var(--ink);
+        }
+        .vndvi-legend .legend-body {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+        }
+        .vndvi-legend .legend-stage {
+            display: grid;
+            grid-template-columns: 14px minmax(0, 1fr) auto;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        .vndvi-legend .legend-swatch {
+            width: 14px;
+            height: 14px;
+            border-radius: 3px;
+            border: 1px solid rgba(28, 39, 48, 0.15);
+        }
+        .vndvi-legend .legend-stage .label {
+            color: var(--ink);
+            font-weight: 600;
+            white-space: normal;
+        }
+        .vndvi-legend .legend-stage .range {
+            color: var(--muted);
+            font-size: 11px;
+            white-space: nowrap;
+        }
+
+        .geoserver-config {
+            background: rgba(255, 255, 255, 0.96);
+            backdrop-filter: blur(10px);
+            padding: 0.75rem;
+            border-radius: var(--radius-lg);
+            margin: 0;
+            border: 1px solid var(--border);
+            width: min(640px, calc(100% - 2rem));
+            overflow: hidden;
+            position: absolute;
+            top: 1.75rem;
+            right: 1.75rem;
+            z-index: 700;
+            height: auto;
+            max-height: min(74vh, 520px);
+            transition: max-height 0.3s ease, transform 0.3s ease, width 0.3s ease;
+            box-shadow: var(--shadow-md);
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+
+        .geoserver-config.collapsed {
+            width: min(390px, calc(100% - 2rem));
+            height: 58px;
+            max-height: 58px;
+            overflow: hidden;
+        }
+
+        .geoserver-config.collapsed .config-content {
+            display: none;
+        }
+
+        .geoserver-config.collapsed .config-header {
+            margin-bottom: 0;
+        }
+
+        .config-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0;
+            cursor: pointer;
+            gap: 0.75rem;
+            position: relative;
+            background: transparent;
+            padding-bottom: 0;
+            z-index: 2;
+        }
+
+        .workspace-heading {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            min-width: 0;
+        }
+
+        .workspace-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: var(--accent-soft);
+            color: var(--accent-strong);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 0 0 auto;
+        }
+
+        .workspace-heading h3 {
+            color: var(--ink);
+            margin: 0;
+            font-size: 0.92rem;
+            line-height: 1.2;
+        }
+
+        .workspace-heading p {
+            color: var(--muted);
+            margin: 0.15rem 0 0;
+            font-size: 0.72rem;
+            line-height: 1.35;
+        }
+
+        .workspace-badges {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 0.4rem;
+            flex-wrap: wrap;
+            margin-left: auto;
+        }
+
+        .workspace-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            border: 1px solid rgba(31, 122, 122, 0.18);
+            border-radius: 999px;
+            padding: 0.3rem 0.55rem;
+            color: var(--accent-strong);
+            background: #f7fbf8;
+            font-size: 0.72rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .config-content {
+            transition: opacity 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            overflow-y: auto;
+            padding-right: 0.15rem;
+            flex: 1 1 auto;
+            min-height: 0;
+        }
+
+        .toggle-btn {
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 999px;
+            min-width: 76px;
+            height: 32px;
+            padding: 0 0.65rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.35rem;
+            cursor: pointer;
+            transition: transform 0.3s ease, background-color 0.3s ease;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+
+        .toggle-btn:hover {
+            background: var(--accent-strong);
+            transform: scale(1.1);
+        }
+
+        .toggle-btn.collapsed {
+            transform: none;
+        }
+
+        .workspace-advanced {
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            background: #ffffff;
+            overflow: hidden;
+        }
+
+        .workspace-advanced summary {
+            list-style: none;
+            cursor: pointer;
+            padding: 0.65rem 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            color: var(--ink);
+            font-weight: 700;
+        }
+
+        .workspace-advanced summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .workspace-advanced summary span {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .workspace-advanced summary small {
+            color: var(--muted);
+            font-weight: 500;
+            font-size: 0.75rem;
+            text-align: right;
+        }
+
+        .workspace-advanced summary::after {
+            content: '\f078';
+            font-family: 'Font Awesome 6 Free';
+            font-weight: 900;
+            color: var(--accent);
+            transition: transform 0.2s ease;
+        }
+
+        .workspace-advanced[open] summary::after {
+            transform: rotate(180deg);
+        }
+
+        .advanced-content {
+            padding: 0 0.75rem 0.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .advanced-panel {
+            padding: 0.75rem;
+            border-radius: 8px;
+            border-left: 4px solid var(--accent);
+            background: #f7fbf8;
+        }
+
+        .advanced-panel h4 {
+            color: var(--ink);
+            margin-bottom: 0.75rem;
+            font-size: 0.9rem;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .config-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 1rem;
+            margin-bottom: 0;
+            align-items: end;
+            width: 100%;
+        }
+
+        .config-group {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .config-group:last-child {
+            flex: 0 0 auto;
+            min-width: auto;
+        }
+
+        .config-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: var(--ink);
+            font-weight: 500;
+            font-size: 0.9rem;
+        }
+
+        .config-group input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid var(--border);
+            border-radius: var(--radius-md);
+            font-size: 0.9rem;
+            transition: border-color 0.3s ease;
+            box-sizing: border-box;
+            max-width: 100%;
+            background: #ffffff;
+        }
+
+        .config-group input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(31, 122, 122, 0.12);
+        }
+
+        .search-input {
+            flex: 1;
+            min-width: 200px;
+            padding: 0.75rem 1rem;
+            border: 2px solid var(--border);
+            border-radius: var(--radius-md);
+            font-size: 1rem;
+            transition: border-color 0.3s ease;
+        }
+
+        .search-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(31, 122, 122, 0.12);
+        }
+
+        .map-btn {
+            padding: 0.75rem 1.5rem;
+            background: linear-gradient(135deg, #1f7a7a 0%, #1b6c6b 100%);
+            color: white;
+            border: none;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            font-weight: 500;
+            transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+            white-space: nowrap;
+            flex-shrink: 0;
+            box-shadow: 0 10px 20px rgba(23, 34, 39, 0.14);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+        }
+
+        .map-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 16px 28px rgba(23, 34, 39, 0.18);
+            filter: brightness(1.02);
+        }
+
+        .map-btn:focus-visible,
+        .nav-link:focus-visible,
+        .menu-toggle:focus-visible,
+        .config-group input:focus-visible,
+        .search-input:focus-visible {
+            outline: 3px solid rgba(31, 122, 122, 0.35);
+            outline-offset: 2px;
+        }
+
+        /* About Section */
+        .about-content {
+            background: var(--surface-strong);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--border);
+        }
+
+        .about-content h2 {
+            color: var(--ink);
+            margin-bottom: 1rem;
+        }
+
+        .about-content p {
+            color: var(--muted);
+            line-height: 1.6;
+            margin-bottom: 1rem;
+        }
+
+        .feature-list {
+            list-style: none;
+            margin: 1.5rem 0;
+        }
+
+        .feature-list li {
+            padding: 0.5rem 0;
+            color: var(--muted);
+        }
+
+        .feature-list li i {
+            color: var(--accent);
+            margin-right: 0.5rem;
+        }
+
+        /* Contact Section */
+        .contact-content {
+            background: var(--surface-strong);
+            border-radius: var(--radius-lg);
+            padding: 2rem;
+            box-shadow: var(--shadow-md);
+            border: 1px solid var(--border);
+        }
+
+        .contact-form {
+            max-width: 600px;
+        }
+
+        .form-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .form-group label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: var(--ink);
+            font-weight: 500;
+        }
+
+        .form-group input,
+        .form-group textarea {
+            width: 100%;
+            padding: 0.75rem;
+            border: 2px solid var(--border);
+            border-radius: var(--radius-md);
+            font-size: 1rem;
+            transition: border-color 0.3s ease;
+        }
+
+        .form-group input:focus,
+        .form-group textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px rgba(31, 122, 122, 0.12);
+        }
+
+        .form-group textarea {
+            height: 120px;
+            resize: vertical;
+        }
+
+        /* Responsive Design */
+        @media (max-width: 1024px) {
+            :root {
+                --sidebar-width: 240px;
+            }
+
+            .sidebar {
+                width: var(--sidebar-width);
+            }
+
+            .main-content {
+                margin-left: var(--sidebar-width);
+            }
+        }
+
+        @media (max-width: 768px) {
+            :root {
+                --panel-height: clamp(240px, 42vh, 360px);
+                --map-top-collapsed: clamp(70px, 9vh, 110px);
+            }
+
+            .sidebar {
+                transform: translateX(-100%);
+                width: 260px;
+            }
+
+            .content-section.map-layout {
+                padding: 0.75rem;
+            }
+
+            .sidebar.open {
+                transform: translateX(0);
+            }
+
+            .main-content {
+                margin-left: 0;
+            }
+
+            .menu-toggle {
+                display: block;
+            }
+
+            .stats-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .dashboard-hero,
+            .local-tiff-panel {
+                grid-template-columns: 1fr;
+            }
+
+            .map-container {
+                padding: 0;
+                margin: 0;
+                overflow: hidden;
+                inset: 0.75rem;
+            }
+
+            #map {
+                border-radius: 15px;
+            }
+
+            .geoserver-config {
+                top: 1.25rem;
+                right: 1.25rem;
+                width: min(560px, calc(100% - 2.5rem));
+                max-height: min(76vh, 520px);
+                padding: 0.75rem;
+            }
+
+            .config-header {
+                flex-wrap: wrap;
+                align-items: flex-start;
+            }
+
+            .workspace-badges {
+                order: 3;
+                width: 100%;
+                justify-content: flex-start;
+                margin-left: 0;
+            }
+
+            .geoserver-config.collapsed {
+                width: min(390px, calc(100% - 2.5rem));
+                height: 58px;
+                max-height: 58px;
+            }
+
+            .config-row {
+                grid-template-columns: 1fr;
+                gap: 0.5rem;
+                align-items: stretch;
+            }
+
+            .band-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+            
+            .config-group {
+                flex: none;
+                min-width: auto;
+            }
+
+            .config-group:last-child {
+                flex: none;
+            }
+
+            .map-controls {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 0.5rem;
+            }
+
+            .search-input {
+                min-width: auto;
+            }
+        }
+
+        @media (max-width: 640px) {
+            .geoserver-config {
+                top: 1rem;
+                right: 1rem;
+                width: calc(100% - 2rem);
+                padding: 0.65rem;
+            }
+
+            .workspace-heading p,
+            .workspace-badges,
+            .workspace-advanced summary small {
+                display: none;
+            }
+
+            .workspace-heading h3 {
+                font-size: 0.95rem;
+            }
+
+            .toggle-btn {
+                min-width: 72px;
+                padding: 0 0.6rem;
+            }
+
+            .geoserver-config.collapsed {
+                width: calc(100% - 2rem);
+                height: 56px;
+                max-height: 56px;
+            }
+
+            .layer-item {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 0.5rem;
+            }
+
+            .layer-actions {
+                width: 100%;
+                justify-content: flex-end;
+            }
+        }
+
+        @media (max-width: 520px) {
+            .header {
+                padding: 0.85rem 1rem;
+                gap: 0.75rem;
+            }
+
+            .header-title {
+                font-size: 1.2rem;
+            }
+
+            .user-profile span {
+                display: none;
+            }
+        }
+
+        /* Loading Animation */
+        .loading {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 200px;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--accent);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Side Navigation -->
+        <nav class="sidebar" id="sidebar">
+            <div class="sidebar-header">
+                <div class="sidebar-logo">
+                    <img src="slsu-logo.png" alt="SLSU logo">
+                    <div>
+                        <h1>vNDVI Mapper</h1>
+                        <p>Rice Life-Cycle Monitoring</p>
+                    </div>
+                </div>
+            </div>
+            <div class="nav-menu">
+                <div class="nav-item">
+                    <a href="#" class="nav-link active" data-section="dashboard">
+                        <i class="fas fa-tachometer-alt"></i>
+                        Dashboard
+                    </a>
+                </div>
+                <div class="nav-item">
+                    <a href="#" class="nav-link" data-section="map">
+                        <i class="fas fa-map"></i>
+                        Interactive Map
+                    </a>
+                </div>
+                <div class="nav-item">
+                    <a href="#" class="nav-link" data-section="how-to">
+                        <i class="fas fa-question-circle"></i>
+                        How to Use
+                    </a>
+                </div>
+                <div class="nav-item">
+                    <a href="#" class="nav-link" id="openGeoServerBtn" onclick="openGeoServer(event)">
+                        <i class="fas fa-server"></i>
+                        GeoServer Tools
+                    </a>
+                </div>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="main-content" id="mainContent">
+            <!-- Header -->
+            <header class="header">
+                <button class="menu-toggle" id="menuToggle">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <h2 class="header-title" id="pageTitle">vNDVI Life-Cycle Dashboard</h2>
+                
+            </header>
+
+            <!-- Dashboard Section -->
+            <section class="content-section active" id="dashboard">
+                <div class="dashboard">
+                    <div class="dashboard-hero">
+                        <div class="dashboard-copy">
+                            <h2>Precision Agriculture with Drone-Based vNDVI Mapping</h2>
+                            <p>Upload a GeoTIFF, compute vNDVI with fixed red band 1 and green band 2, and view the rice life-cycle map directly in the browser.</p>
+                            <div style="display: flex; gap: 1rem; flex-wrap: wrap; margin-top: 1.25rem;">
+                            <button class="map-btn" onclick="showSection('map')">
+                                    <i class="fas fa-map"></i> Open Map
+                            </button>
+                                <button class="map-btn ghost-btn" onclick="showSection('how-to')">
+                                    <i class="fas fa-circle-question"></i> Workflow
+                                </button>
+                            </div>
+                        </div>
+                        <div class="dashboard-panel">
+                            <div>
+                                <small>Current legend</small>
+                                <h3 style="font-size: 1.45rem; margin: 0.35rem 0 0.75rem;">Rice Life Cycle</h3>
+                            </div>
+                            <div style="height: 16px; border-radius: 999px; background: linear-gradient(to right, #d73027, #fdae61, #fee08b, #a6d96a, #66bd63, #1a9850);"></div>
+                            <small>Ready to harvest, grain filling, flowering, panicle initiation, tillering, and early rice are rendered using the same color ramp on the map.</small>
+                        </div>
+                    </div>
+
+                    <div class="stats-grid">
+                        <div class="stat-card">
+                            <h3>RGB</h3>
+                            <p>Fixed bands 1, 2, and 3</p>
+                        </div>
+                        <div class="stat-card">
+                            <h3>vNDVI</h3>
+                            <p>Visible-band index output</p>
+                        </div>
+                        <div class="stat-card">
+                            <h3>6</h3>
+                            <p>Life-cycle legend stages</p>
+                        </div>
+                        <div class="stat-card">
+                            <h3>0</h3>
+                            <p>GeoServer steps for local TIFF preview</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Map Section -->
+            <section class="content-section map-layout" id="map">
+                <!-- Mapping Configuration -->
+                <div class="geoserver-config collapsed" id="geoserverConfig">
+                    <div class="config-header" onclick="toggleGeoServerConfig()">
+                        <div class="workspace-heading">
+                            <span class="workspace-icon">
+                                <i class="fas fa-seedling"></i>
+                            </span>
+                            <div>
+                                <h3>vNDVI Mapping Workspace</h3>
+                                <p>Local GeoTIFF processing with fixed RGB bands.</p>
+                            </div>
+                        </div>
+                        <div class="workspace-badges" aria-hidden="true">
+                            <span class="workspace-badge"><i class="fas fa-layer-group"></i> RGB 1/2/3</span>
+                            <span class="workspace-badge"><i class="fas fa-list"></i> Rice stages</span>
+                        </div>
+                        <button class="toggle-btn collapsed" id="toggleBtn" type="button" aria-label="Open workspace panel">
+                            <i class="fas fa-chevron-down"></i><span>Open</span>
+                        </button>
+                    </div>
+                    
+                    <div class="config-content" id="configContent">
+                    <div class="local-tiff-panel">
+                        <label class="file-drop" for="localTiffInput">
+                            <input type="file" id="localTiffInput" accept=".tif,.tiff,image/tiff">
+                            <span class="file-drop-icon">
+                                <i class="fas fa-file-arrow-up"></i>
+                            </span>
+                            <span>
+                                <span class="file-name" id="localTiffFileName">Choose GeoTIFF</span>
+                                <span class="file-hint">Fixed RGB bands: red 1, green 2, blue 3</span>
+                            </span>
+                        </label>
+                        <div class="workspace-main">
+                            <div class="band-grid" aria-label="Fixed RGB band order">
+                                <div class="band-chip red">
+                                    <span>Red</span>
+                                    <strong>Band 1</strong>
+                                </div>
+                                <div class="band-chip green">
+                                    <span>Green</span>
+                                    <strong>Band 2</strong>
+                                </div>
+                                <div class="band-chip blue">
+                                    <span>Blue</span>
+                                    <strong>Band 3</strong>
+                                </div>
+                            </div>
+                            <div class="button-row primary-actions">
+                                <button class="map-btn" onclick="processLocalTiff()">
+                                    <i class="fas fa-wand-magic-sparkles"></i> Process TIFF
+                                </button>
+                                <button class="map-btn ghost-btn" id="downloadTiffRenderBtn" onclick="downloadTiffRender()" disabled>
+                                    <i class="fas fa-download"></i> PNG
+                                </button>
+                                <button class="map-btn ghost-btn" onclick="clearLocalTiffLayer()">
+                                    <i class="fas fa-xmark"></i> Clear
+                                </button>
+                            </div>
+                            <div class="tiff-status" id="tiffStatus">Waiting for GeoTIFF upload.</div>
+                            <div class="tiff-stats" id="tiffStats" style="display:none;"></div>
+                        </div>
+                    </div>
+                    
+                    <!-- Saved Layers Display -->
+                    <div id="savedLayersContainer" class="advanced-panel saved-layers-panel" style="background: #f0fff4; border-left-color: #48bb78;">
+                        <h4 style="color: #2d3748; margin-bottom: 0.75rem; font-size: 0.9rem; display: flex; justify-content: space-between; align-items: center;">
+                            <span>
+                                <i class="fas fa-save" style="margin-right: 0.5rem;"></i>
+                                Saved Processed Layers
+                            </span>
+                            <button onclick="clearAllSavedLayers()" style="padding: 0.25rem 0.5rem; background: #f56565; color: white; border: none; border-radius: 4px; font-size: 0.75rem; cursor: pointer;">
+                                <i class="fas fa-trash"></i> Clear All
+                            </button>
+                        </h4>
+                        <div style="overflow-x: auto; max-height: 200px; overflow-y: auto;">
+                            <table style="width: 100%; border-collapse: collapse;">
+                                <thead>
+                                    <tr style="background: #c6f6d5;">
+                                        <th style="padding: 0.5rem; text-align: left; font-size: 0.85rem; color: #2d3748; border-bottom: 2px solid #48bb78;">Date</th>
+                                        <th style="padding: 0.5rem; text-align: left; font-size: 0.85rem; color: #2d3748; border-bottom: 2px solid #48bb78;">Source</th>
+                                        <th style="padding: 0.5rem; text-align: left; font-size: 0.85rem; color: #2d3748; border-bottom: 2px solid #48bb78;">Map Name</th>
+                                        <th style="padding: 0.5rem; text-align: center; font-size: 0.85rem; color: #2d3748; border-bottom: 2px solid #48bb78;">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="savedLayersTableBody">
+                                    <!-- Saved layers will appear here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <details class="workspace-advanced">
+                        <summary>
+                            <span><i class="fas fa-sliders"></i> Advanced layer tools</span>
+                            <small>WMS and layer stack</small>
+                        </summary>
+                        <div class="advanced-content">
+
+                    <div class="advanced-panel" style="background:#f8fafc; border-left-color:#64748b;">
+                        <h4>
+                            <i class="fas fa-server"></i>
+                            GeoServer WMS Layer
+                        </h4>
+                    <div class="config-row">
+                        <div class="config-group">
+                            <label for="geoserverUrl">GeoServer WMS URL</label>
+                            <input type="text" id="geoserverUrl" placeholder="http://localhost:8080/geoserver/myworkspace/wms">
+                        </div>
+                        <div class="config-group">
+                            <label for="layerName">Layer Name</label>
+                            <input type="text" id="layerName" placeholder="myworkspace:layer_name">
+                        </div>
+                    </div>
+                    <div style="margin-top: 1rem; text-align: center;">
+                        <button class="map-btn" onclick="updateGeoServerLayer()" style="padding: 0.75rem 2rem; width: 100%; max-width: 200px; font-size: 1rem;">
+                            <i class="fas fa-sync"></i> Update Layer
+                        </button>
+                    </div>
+                    </div>
+
+                    <div class="layer-stack">
+                        <div class="layer-stack-header">
+                            <h4><i class="fas fa-layer-group"></i> Layer Stack</h4>
+                            <button class="mini-btn" onclick="addLayerToStack()" title="Add current layer to stack">
+                                <i class="fas fa-plus"></i> Add to Stack
+                            </button>
+                        </div>
+                        <small style="color:#718096; display:block; margin-bottom:0.5rem;">
+                            Use the GeoServer URL and Layer Name above, then add to stack. Toggle visibility with the eye icon.
+                        </small>
+                        <div class="layer-stack-list" id="layerStackList"></div>
+                    </div>
+
+                        </div>
+                    </details>
+
+                    </div>
+                </div>
+
+
+                <div class="map-container">
+                    <div id="map"></div>
+                </div>
+            </section>
+
+            
+
+            
+
+            
+
+            
+
+            
+
+            <!-- How to Use Section -->
+            <section class="content-section scrollable" id="how-to">
+                <div class="about-content">
+                    <h2><i class="fas fa-question-circle" style="margin-right:0.5rem;"></i>How to Use This System</h2>
+                    <p style="color:#4a5568; margin-bottom:1.5rem;">This mapper is mainly a local GeoTIFF vNDVI workspace. Choose a drone GeoTIFF, process it in the browser with vNDVI = (Green - Red) / (Green + Red), view the rice life-cycle overlay on the map, and use GeoServer only when you need an existing WMS layer for comparison.</p>
+                    
+                    <div style="background:#e6f3ff; padding:1.25rem; border-radius:10px; margin-bottom:1.5rem; border-left:4px solid var(--accent);">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:var(--accent); color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">1</span>
+                            Prepare the GeoTIFF
+                        </h3>
+                        <ul style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>Use a <strong>.tif</strong> or <strong>.tiff</strong> file from your drone orthomosaic workflow.</li>
+                            <li>For RGB GeoTIFFs, the system expects <strong>red band 1</strong>, <strong>green band 2</strong>, and <strong>blue band 3</strong>. The vNDVI calculation uses bands 1 and 2.</li>
+                            <li>Single-band GeoTIFFs are treated as existing vNDVI rasters and rendered directly.</li>
+                            <li>Keep the georeferencing in the file. WGS84, Web Mercator, and WGS84 UTM GeoTIFFs are handled; if usable bounds are missing, the preview is placed in the current map view.</li>
+                        </ul>
+                    </div>
+
+                    <div style="background:#fff5e6; padding:1.25rem; border-radius:10px; margin-bottom:1.5rem; border-left:4px solid #ed8936;">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:#ed8936; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">2</span>
+                            Process on the Interactive Map
+                        </h3>
+                        <ol style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>Open <strong>Interactive Map</strong>.</li>
+                            <li>Open the <strong>vNDVI Mapping Workspace</strong> panel if it is collapsed.</li>
+                            <li>Click <strong>Choose GeoTIFF</strong> and select your file.</li>
+                            <li>Click <strong>Process TIFF</strong>. The file is read locally in the browser; it is not uploaded by this page.</li>
+                        </ol>
+                    </div>
+
+                    <div style="background:#f0fff4; padding:1.25rem; border-radius:10px; margin-bottom:1.5rem; border-left:4px solid #48bb78;">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:#48bb78; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">3</span>
+                            Read the Map Result
+                        </h3>
+                        <ol style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>The processed PNG preview is added as a Leaflet image overlay and the map zooms to its bounds.</li>
+                            <li>The legend classifies pixels into rice life-cycle stages such as tillering peak, panicle initiation, flowering, grain filling, early rice / harvest, and harvest / stressed.</li>
+                            <li>Move the pointer over the processed overlay to see latitude, longitude, vNDVI value, and life-cycle stage.</li>
+                            <li>Use <strong>Overlay Opacity</strong>, <strong>Base Map</strong>, <strong>Reset View</strong>, and <strong>Legend</strong> in the map toolbox to compare and inspect the layer.</li>
+                            <li>The stats panel reports mean vNDVI, range, positive vNDVI percentage, Green &gt; Red percentage, dominant class, no-data percentage, and preview scale.</li>
+                        </ol>
+                    </div>
+
+                    <div style="background:#fdf2e9; padding:1.25rem; border-radius:10px; margin-bottom:1.5rem; border-left:4px solid #d69e2e;">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:#d69e2e; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">4</span>
+                            Save, Reload, or Export
+                        </h3>
+                        <ol style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>Each successful local process is auto-saved in <strong>Saved Processed Layers</strong> with its date, source file, map name, formula, and stats.</li>
+                            <li>Click <strong>View</strong> on a saved local layer to reload its processed preview if the browser still has the stored render data.</li>
+                            <li>Click <strong>PNG</strong> after processing to download the current preview image with the same colors used on the map.</li>
+                            <li>Click <strong>Clear</strong> to remove only the current local overlay. Use the trash button or <strong>Clear All</strong> to remove saved records and local stored renders.</li>
+                            <li>For a full-resolution GeoTIFF output outside the browser preview, run <code style="background:#e2e8f0; padding:0.15rem 0.4rem; border-radius:4px; font-size:0.9rem;">python 1gb.py --render auto</code> or provide input and output paths to the script.</li>
+                        </ol>
+                    </div>
+
+                    <div style="background:#e6fffa; padding:1.25rem; border-radius:10px; margin-bottom:1.5rem; border-left:4px solid #38b2ac;">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:#38b2ac; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">5</span>
+                            Optional GeoServer WMS Tools
+                        </h3>
+                        <ol style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>Use <strong>GeoServer Tools</strong> in the sidebar only when you need to open your local GeoServer page.</li>
+                            <li>Inside <strong>Advanced layer tools</strong>, paste a GeoServer WMS URL and enter the WMS layer name.</li>
+                            <li>Click <strong>Update Layer</strong> to load and save that WMS reference.</li>
+                            <li>Use <strong>Add to Stack</strong> to keep multiple WMS layers available, then toggle them with the eye button in the layer stack.</li>
+                        </ol>
+                    </div>
+
+                    <div style="background:#fce7f3; padding:1.25rem; border-radius:10px; border-left:4px solid #d946ef;">
+                        <h3 style="color:#2d3748; margin-bottom:1rem; font-size:1.1rem; display:flex; align-items:center; gap:0.5rem;">
+                            <span style="background:#d946ef; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:0.9rem;">6</span>
+                            Important Notes
+                        </h3>
+                        <ul style="color:#4a5568; line-height:1.8; margin-left:1.5rem;">
+                            <li>Large rasters are downsampled for the browser preview so the map stays responsive.</li>
+                            <li>The saved local previews live in this browser's local storage and IndexedDB, so clearing browser data can remove them.</li>
+                            <li>If the GeoTIFF has no usable georeference, the system still renders it, but the preview uses the current map view instead of true file bounds.</li>
+                            <li>No-data pixels are transparent and excluded from the vNDVI statistics.</li>
+                        </ul>
+                    </div>
+
+                    <div style="margin-top:2rem; padding:1.5rem; background:linear-gradient(135deg, #1f7a7a 0%, #c7742f 100%); border-radius:10px; text-align:center;">
+                        <h3 style="color:white; margin-bottom:0.75rem; font-size:1.2rem;">
+                            <i class="fas fa-life-ring" style="margin-right:0.5rem;"></i>Best Input for This System
+                        </h3>
+                        <p style="color:rgba(255,255,255,0.95); line-height:1.8;">
+                            Use a georeferenced rice-field GeoTIFF with red in band 1 and green in band 2. Blue band 3 is part of the expected RGB order, but vNDVI is calculated from red and green.
+                        </p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Leaflet and GeoTIFF JS -->
+    <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/proj4@2.9.2/dist/proj4.js"></script>
+
+    <script>
+        // Global variables
+        let map;
+        let geoServerLayer;
+        let baseLayer;
+        let baseLayerVisible = true;
+        let loadedLayers = {}; // Store loaded layers by date
+        let currentDate = 'january';
+        let currentLayerType = 'vndvi';
+        let vndviDataCache = null; // Cache for vNDVI data from processed images
+        let layerStackLayers = {}; // Store map layer instances for stack
+        let vndviLegendControl;
+        let vndviLegendVisible = true;
+        let coordDisplay;
+        let overlayOpacity = 0.85;
+        let localTiffRenderUrl = null;
+        let localTiffName = 'vndvi_lifecycle';
+
+        const LOCAL_RENDER_SOURCE = 'local-vndvi';
+        const LOCAL_RENDER_DB_NAME = 'vndviMapperLocalRenders';
+        const LOCAL_RENDER_DB_VERSION = 1;
+        const LOCAL_RENDER_STORE = 'processedMaps';
+        const MAX_PREVIEW_PIXELS = 1600000;
+        const VNDVI_FORMULA_LABEL = '(G - R) / (G + R)';
+        const VNDVI_EPSILON = 1e-10;
+        const FIXED_BANDS = {
+            red: 1,
+            green: 2,
+            blue: 3
+        };
+
+        const VNDVI_PSEUDOCOLOR_RAMP = [
+            { value: -1.0, color: [132, 37, 24] },
+            { value: -0.05, color: [215, 48, 39] },
+            { value: 0.02, color: [244, 109, 67] },
+            { value: 0.1, color: [254, 224, 139] },
+            { value: 0.18, color: [217, 239, 139] },
+            { value: 0.32, color: [102, 189, 99] },
+            { value: 0.48, color: [26, 152, 80] },
+            { value: 1.0, color: [0, 104, 55] }
+        ];
+
+        const LIFE_CYCLE_CLASSES = [
+            { min: 0.48, max: 1.0, label: 'Tillering peak', weeks: '3-6 weeks', color: '#006837' },
+            { min: 0.32, max: 0.48, label: 'Panicle initiation', weeks: '7-9 weeks', color: '#1a9850' },
+            { min: 0.18, max: 0.32, label: 'Flowering', weeks: '10-12 weeks', color: '#66bd63' },
+            { min: 0.1, max: 0.18, label: 'Grain filling', weeks: '13-15 weeks', color: '#d9ef8b' },
+            { min: 0.02, max: 0.1, label: 'Early rice / harvest', weeks: '0-3 / 16+ weeks', color: '#fee08b' },
+            { min: -1.0, max: 0.02, label: 'Harvest / stressed', weeks: '16+ weeks / low canopy', color: '#d73027' }
+        ];
+
+        // Initialize the application
+        document.addEventListener('DOMContentLoaded', function() {
+            initializeNavigation();
+            initializeLocalTiffUpload();
+            loadSavedLayers();
+            loadLayerStack();
+            // Don't initialize map immediately - wait for map section to be shown
+        });
+
+        // Navigation functionality
+        function initializeNavigation() {
+            const navLinks = document.querySelectorAll('.nav-link');
+            const contentSections = document.querySelectorAll('.content-section');
+            const menuToggle = document.getElementById('menuToggle');
+            const sidebar = document.getElementById('sidebar');
+            const mainContent = document.getElementById('mainContent');
+            const pageTitle = document.getElementById('pageTitle');
+
+            // Navigation click handlers
+            navLinks.forEach(link => {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const targetSection = this.getAttribute('data-section');
+                    
+                    // Update active nav link
+                    navLinks.forEach(l => l.classList.remove('active'));
+                    this.classList.add('active');
+                    
+                    // Show target section
+                    showSection(targetSection);
+                    
+                    // Update page title
+                    pageTitle.textContent = this.textContent.trim();
+                    
+                    // Close mobile menu
+                    if (window.innerWidth <= 768) {
+                        sidebar.classList.remove('open');
+                    }
+                });
+            });
+
+            // Mobile menu toggle
+            menuToggle.addEventListener('click', function() {
+                sidebar.classList.toggle('open');
+            });
+
+            // Close mobile menu when clicking outside
+            document.addEventListener('click', function(e) {
+                if (window.innerWidth <= 768 && 
+                    !sidebar.contains(e.target) && 
+                    !menuToggle.contains(e.target)) {
+                    sidebar.classList.remove('open');
+                }
+            });
+        }
+
+        // Show specific section
+        function showSection(sectionId) {
+            const contentSections = document.querySelectorAll('.content-section');
+            const targetSection = document.getElementById(sectionId);
+            
+            contentSections.forEach(section => {
+                section.classList.remove('active');
+            });
+            
+            if (targetSection) {
+                targetSection.classList.add('active');
+                
+                // Initialize map when map section is shown
+                if (sectionId === 'map' && !map) {
+                    setTimeout(initializeMap, 100);
+                }
+            }
+        }
+
+        // Map functionality
+        function initializeMap() {
+            if (map) return; // Map already initialized
+            
+            // Initialize map (use approximate coordinates of your layer)
+            map = L.map('map', {
+                center: [10.0, 125.0],
+                zoom: 13,
+                zoomControl: true,
+                attributionControl: true,
+                maxBounds: [[-90, -180], [90, 180]],
+                maxBoundsViscosity: 1.0,
+                preferCanvas: false,
+                worldCopyJump: false,
+                crs: L.CRS.EPSG3857
+            });
+
+            // Add OpenStreetMap base layer
+            baseLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 20,
+                attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+                noWrap: true
+            }).addTo(map);
+
+            // Add vNDVI legend control
+            vndviLegendControl = L.control({ position: 'bottomright' });
+            vndviLegendControl.onAdd = function() {
+                const div = L.DomUtil.create('div', 'vndvi-legend');
+                div.innerHTML = `
+                    <div class="legend-title">Rice Life Cycle</div>
+                    <div class="legend-body">
+                        ${LIFE_CYCLE_CLASSES.map(stage => `
+                            <div class="legend-stage" title="vNDVI ${stage.min.toFixed(2)}-${stage.max.toFixed(2)}">
+                                <span class="legend-swatch" style="background:${stage.color};"></span>
+                                <span class="label">${stage.label}</span>
+                                <span class="range">${stage.weeks}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+                return div;
+            };
+            vndviLegendControl.addTo(map);
+
+
+
+            // Map toolbox controls
+            const toolboxControl = L.control({ position: 'bottomright' });
+            toolboxControl.onAdd = function() {
+                const div = L.DomUtil.create('div', 'map-toolbox');
+                div.innerHTML = `
+                    <div class="tool-row">
+                        <label>Overlay Opacity</label>
+                        <span id="opacityValue">${Math.round(overlayOpacity * 100)}%</span>
+                    </div>
+                    <input type="range" id="opacityRange" min="0" max="100" value="${Math.round(overlayOpacity * 100)}" />
+                    <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                        <button class="mini-btn secondary" id="toggleBaseLayerBtn">
+                            <i class="fas fa-layer-group"></i> Base Map
+                        </button>
+                        <button class="mini-btn" id="resetViewBtn">
+                            <i class="fas fa-compass"></i> Reset View
+                        </button>
+                        <button class="mini-btn secondary" id="toggleLegendBtn">
+                            <i class="fas fa-list"></i> Legend
+                        </button>
+                    </div>
+                `;
+                L.DomEvent.disableClickPropagation(div);
+                L.DomEvent.disableScrollPropagation(div);
+
+                const opacityRange = div.querySelector('#opacityRange');
+                const opacityValue = div.querySelector('#opacityValue');
+                opacityRange.addEventListener('input', () => {
+                    const value = Number(opacityRange.value) / 100;
+                    overlayOpacity = value;
+                    opacityValue.textContent = `${opacityRange.value}%`;
+                    setLayerOpacity(overlayOpacity);
+                });
+
+                div.querySelector('#toggleBaseLayerBtn').addEventListener('click', (e) => {
+                    e.preventDefault();
+                    toggleBaseLayer();
+                });
+
+                div.querySelector('#resetViewBtn').addEventListener('click', (e) => {
+                    e.preventDefault();
+                    resetMap();
+                });
+
+                div.querySelector('#toggleLegendBtn').addEventListener('click', (e) => {
+                    e.preventDefault();
+                    toggleLegend();
+                });
+
+                return div;
+            };
+            toolboxControl.addTo(map);
+
+            // Coordinate display
+            const coordControl = L.control({ position: 'bottomleft' });
+            coordControl.onAdd = function() {
+                coordDisplay = L.DomUtil.create('div', 'map-coords');
+                coordDisplay.textContent = 'Lat: --, Lng: --';
+                return coordDisplay;
+            };
+            coordControl.addTo(map);
+
+            map.on('mousemove', function(e) {
+                updateCoordinateDisplay(e.latlng);
+            });
+
+            // Add your GeoServer WMS layer with default values
+            updateGeoServerLayer({ silent: true });
+
+            // Load any saved stacked layers
+            syncLayerStackToMap();
+
+            // Ensure map resizes properly and fits container
+            setTimeout(() => {
+                map.invalidateSize();
+                map.fitBounds(map.getBounds());
+            }, 300);
+        }
+
+        // Update GeoServer layer with user input
+        function updateGeoServerLayer(options = {}) {
+            const geoserverUrl = document.getElementById('geoserverUrl').value.trim();
+            const layerName = document.getElementById('layerName').value.trim();
+
+            if (!geoserverUrl || !layerName) {
+                if (!options.silent) {
+                    alert('Please enter both GeoServer URL and Layer Name');
+                }
+                return;
+            }
+
+            // Save layer with an automatic timestamp
+            saveLayerToLocalStorage(layerName, geoserverUrl);
+
+            // Remove existing GeoServer layer if it exists
+            if (geoServerLayer) {
+                map.removeLayer(geoServerLayer);
+            }
+
+            try {
+                // Add new GeoServer WMS layer
+                geoServerLayer = L.tileLayer.wms(geoserverUrl, {
+                    layers: layerName,
+                    format: 'image/png',
+                    transparent: true,
+                    version: '1.1.0'
+                }).addTo(map);
+
+                // Get layer bounds and fit map to them
+                geoServerLayer.on('load', function() {
+                    // Try to get bounds from layer
+                    const bounds = geoServerLayer.getBounds();
+                    if (bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [20, 20] });
+                    }
+                });
+
+                // Fallback: Pan to sample location if bounds not available
+                setTimeout(() => {
+                    map.setView([10.0, 125.0], 13);
+                }, 1000);
+
+                // Show success message
+                showNotification('Layer updated and saved successfully!', 'success');
+                
+                // Update saved layers display
+                loadSavedLayers();
+
+            } catch (error) {
+                showNotification('Error loading GeoServer layer: ' + error.message, 'error');
+                console.error('GeoServer layer error:', error);
+            }
+        }
+
+        function initializeLocalTiffUpload() {
+            const input = document.getElementById('localTiffInput');
+            const label = document.getElementById('localTiffFileName');
+            if (!input || !label) return;
+
+            input.addEventListener('change', function() {
+                const file = input.files && input.files[0];
+                label.textContent = file ? file.name : 'Choose GeoTIFF';
+                if (file) {
+                    localTiffName = file.name.replace(/\.(tif|tiff)$/i, '') || 'vndvi_lifecycle';
+                    updateTiffStatus('GeoTIFF selected. Ready to process.');
+                }
+            });
+        }
+
+        function updateTiffStatus(message, type = 'info') {
+            const status = document.getElementById('tiffStatus');
+            if (!status) return;
+            const colors = {
+                info: ['#ffffff', 'var(--border)', 'var(--muted)'],
+                success: ['#f0fff4', '#48bb78', '#22543d'],
+                error: ['#fff5f5', '#f56565', '#742a2a']
+            };
+            const selected = colors[type] || colors.info;
+            status.style.background = selected[0];
+            status.style.borderColor = selected[1];
+            status.style.color = selected[2];
+            status.textContent = message;
+        }
+
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, char => ({
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            })[char]);
+        }
+
+        function readSavedLayers() {
+            try {
+                const parsed = JSON.parse(localStorage.getItem('savedLayers') || '[]');
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (error) {
+                console.warn('Saved layers could not be read:', error);
+                return [];
+            }
+        }
+
+        function writeSavedLayers(savedLayers) {
+            localStorage.setItem('savedLayers', JSON.stringify(savedLayers));
+        }
+
+        function getSelectedDateMetadata(now = new Date()) {
+            const fullDate = now.toLocaleString('en-US', {
+                year: 'numeric',
+                month: 'long',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+
+            return {
+                date: formatTimestampForFile(now),
+                dateLabel: fullDate,
+                fullDate,
+                timestamp: now.toISOString()
+            };
+        }
+
+        function formatTimestampForFile(date = new Date()) {
+            const pad = value => String(value).padStart(2, '0');
+            return [
+                date.getFullYear(),
+                pad(date.getMonth() + 1),
+                pad(date.getDate())
+            ].join('-') + '_' + [
+                pad(date.getHours()),
+                pad(date.getMinutes()),
+                pad(date.getSeconds())
+            ].join('-');
+        }
+
+        function serializeBounds(bounds) {
+            if (!bounds || !bounds.isValid || !bounds.isValid()) return null;
+            return {
+                south: bounds.getSouth(),
+                west: bounds.getWest(),
+                north: bounds.getNorth(),
+                east: bounds.getEast()
+            };
+        }
+
+        function deserializeBounds(boundsData) {
+            if (!boundsData) return null;
+            const south = Number(boundsData.south);
+            const west = Number(boundsData.west);
+            const north = Number(boundsData.north);
+            const east = Number(boundsData.east);
+            if (![south, west, north, east].every(Number.isFinite)) return null;
+            return L.latLngBounds([south, west], [north, east]);
+        }
+
+        function getNoDataValue(fileDirectory) {
+            const candidates = [
+                fileDirectory && fileDirectory.GDAL_NODATA,
+                fileDirectory && fileDirectory.GDALNoData,
+                fileDirectory && fileDirectory.NoData,
+                fileDirectory && fileDirectory.NODATA
+            ];
+
+            for (const candidate of candidates) {
+                if (candidate === undefined || candidate === null) continue;
+                const value = parseFloat(String(candidate).replace(/\0/g, '').trim());
+                if (Number.isFinite(value)) return value;
+            }
+
+            return null;
+        }
+
+        function isRasterNoData(value, noDataValue) {
+            if (noDataValue === null || noDataValue === undefined || !Number.isFinite(value)) return false;
+            const tolerance = Math.max(1e-9, Math.abs(noDataValue) * 1e-12);
+            return Math.abs(value - noDataValue) <= tolerance;
+        }
+
+        function openLocalRenderDb() {
+            return new Promise((resolve, reject) => {
+                if (!window.indexedDB) {
+                    reject(new Error('IndexedDB is not available in this browser.'));
+                    return;
+                }
+
+                const request = indexedDB.open(LOCAL_RENDER_DB_NAME, LOCAL_RENDER_DB_VERSION);
+                request.onupgradeneeded = function() {
+                    const db = request.result;
+                    if (!db.objectStoreNames.contains(LOCAL_RENDER_STORE)) {
+                        db.createObjectStore(LOCAL_RENDER_STORE, { keyPath: 'key' });
+                    }
+                };
+                request.onsuccess = function() {
+                    resolve(request.result);
+                };
+                request.onerror = function() {
+                    reject(request.error || new Error('Unable to open processed map storage.'));
+                };
+            });
+        }
+
+        async function putProcessedMapData(record) {
+            const db = await openLocalRenderDb();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(LOCAL_RENDER_STORE, 'readwrite');
+                transaction.objectStore(LOCAL_RENDER_STORE).put(record);
+                transaction.oncomplete = function() {
+                    db.close();
+                    resolve(true);
+                };
+                transaction.onerror = function() {
+                    db.close();
+                    reject(transaction.error || new Error('Unable to save processed map data.'));
+                };
+                transaction.onabort = function() {
+                    db.close();
+                    reject(transaction.error || new Error('Processed map save was cancelled.'));
+                };
+            });
+        }
+
+        async function getProcessedMapData(key) {
+            const db = await openLocalRenderDb();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(LOCAL_RENDER_STORE, 'readonly');
+                const request = transaction.objectStore(LOCAL_RENDER_STORE).get(key);
+                request.onsuccess = function() {
+                    resolve(request.result || null);
+                };
+                request.onerror = function() {
+                    reject(request.error || new Error('Unable to load processed map data.'));
+                };
+                transaction.oncomplete = function() {
+                    db.close();
+                };
+                transaction.onerror = function() {
+                    db.close();
+                    reject(transaction.error || new Error('Unable to read processed map storage.'));
+                };
+            });
+        }
+
+        async function deleteProcessedMapData(key) {
+            const db = await openLocalRenderDb();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(LOCAL_RENDER_STORE, 'readwrite');
+                transaction.objectStore(LOCAL_RENDER_STORE).delete(key);
+                transaction.oncomplete = function() {
+                    db.close();
+                    resolve(true);
+                };
+                transaction.onerror = function() {
+                    db.close();
+                    reject(transaction.error || new Error('Unable to delete processed map data.'));
+                };
+            });
+        }
+
+        async function clearProcessedMapStore() {
+            const db = await openLocalRenderDb();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction(LOCAL_RENDER_STORE, 'readwrite');
+                transaction.objectStore(LOCAL_RENDER_STORE).clear();
+                transaction.oncomplete = function() {
+                    db.close();
+                    resolve(true);
+                };
+                transaction.onerror = function() {
+                    db.close();
+                    reject(transaction.error || new Error('Unable to clear processed map data.'));
+                };
+            });
+        }
+
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
+        function getRasterScale(raster) {
+            if (raster instanceof Uint8Array || raster instanceof Uint8ClampedArray) return 255;
+            if (raster instanceof Uint16Array) return 65535;
+            if (raster instanceof Int16Array) return 32767;
+            if (raster instanceof Uint32Array) return 4294967295;
+
+            let max = 0;
+            const step = Math.max(1, Math.floor(raster.length / 50000));
+            for (let i = 0; i < raster.length; i += step) {
+                const value = Number(raster[i]);
+                if (Number.isFinite(value) && value > max) max = value;
+            }
+            if (max <= 1.5) return 1;
+            if (max <= 255) return 255;
+            if (max <= 65535) return 65535;
+            return max || 1;
+        }
+
+        function computeVndvi(redValue, greenValue, noDataValue = null) {
+            if (![redValue, greenValue].every(Number.isFinite)) return null;
+            if (isRasterNoData(redValue, noDataValue) || isRasterNoData(greenValue, noDataValue)) return null;
+            const denominator = greenValue + redValue;
+            if (Math.abs(denominator) <= VNDVI_EPSILON) return null;
+            const value = (greenValue - redValue) / denominator;
+            return Number.isFinite(value) ? clamp(value, -1, 1) : null;
+        }
+
+        function normalizeVndviForDisplay(value) {
+            return clamp(value, -1, 1);
+        }
+
+        function interpolatePseudocolor(value) {
+            const first = VNDVI_PSEUDOCOLOR_RAMP[0];
+            const last = VNDVI_PSEUDOCOLOR_RAMP[VNDVI_PSEUDOCOLOR_RAMP.length - 1];
+            const v = clamp(value, first.value, last.value);
+            for (let i = 0; i < VNDVI_PSEUDOCOLOR_RAMP.length - 1; i++) {
+                const current = VNDVI_PSEUDOCOLOR_RAMP[i];
+                const next = VNDVI_PSEUDOCOLOR_RAMP[i + 1];
+                if (v >= current.value && v <= next.value) {
+                    const span = next.value - current.value || 1;
+                    const t = (v - current.value) / span;
+                    return current.color.map((channel, index) => {
+                        return Math.round(channel + (next.color[index] - channel) * t);
+                    });
+                }
+            }
+            return last.color;
+        }
+
+        function getLifeCycleStage(vndviValue) {
+            if (vndviValue === null || vndviValue === undefined || isNaN(vndviValue)) {
+                return {
+                    status: 'Unknown',
+                    color: '#718096',
+                    icon: 'question-circle',
+                    description: 'No vNDVI data',
+                    suggestion: 'Move over the processed TIFF overlay.'
+                };
+            }
+
+            const value = clamp(vndviValue, -1, 1);
+            for (const stage of LIFE_CYCLE_CLASSES) {
+                const inRange = stage === LIFE_CYCLE_CLASSES[0]
+                    ? value >= stage.min && value <= stage.max
+                    : value >= stage.min && value < stage.max;
+                if (inRange) {
+                    return {
+                        status: stage.label,
+                        color: stage.color,
+                        icon: 'seedling',
+                        description: `${stage.label} stage`,
+                        suggestion: stage.weeks
+                    };
+                }
+            }
+            const fallback = LIFE_CYCLE_CLASSES[LIFE_CYCLE_CLASSES.length - 1];
+            return {
+                status: fallback.label,
+                color: fallback.color,
+                icon: 'seedling',
+                description: `${fallback.label} stage`,
+                suggestion: fallback.weeks
+            };
+        }
+
+        function getGeoTiffEpsg(image) {
+            const geoKeys = image.getGeoKeys ? image.getGeoKeys() : {};
+            const projected = Number(geoKeys.ProjectedCSTypeGeoKey || geoKeys.ProjectedCRSGeoKey);
+            const geographic = Number(geoKeys.GeographicTypeGeoKey || geoKeys.GeographicCRSGeoKey);
+            if (Number.isFinite(projected) && projected > 0 && projected !== 32767) return `EPSG:${projected}`;
+            if (Number.isFinite(geographic) && geographic > 0 && geographic !== 32767) return `EPSG:${geographic}`;
+            return 'EPSG:4326';
+        }
+
+        function ensureProj4Definition(source) {
+            if (!window.proj4 || !source) return;
+            if (proj4.defs(source)) return;
+
+            const utmMatch = /^EPSG:(326|327)(\d{2})$/.exec(source);
+            if (utmMatch) {
+                const zone = Number(utmMatch[2]);
+                const south = utmMatch[1] === '327' ? ' +south' : '';
+                proj4.defs(source, `+proj=utm +zone=${zone}${south} +datum=WGS84 +units=m +no_defs +type=crs`);
+            }
+        }
+
+        function coordinateToLatLng(source, x, y) {
+            if (!source || source === 'EPSG:4326' || source === 'EPSG:4269') {
+                return L.latLng(y, x);
+            }
+            if (source === 'EPSG:3857' || source === 'EPSG:900913') {
+                return L.CRS.EPSG3857.unproject(L.point(x, y));
+            }
+            if (window.proj4) {
+                ensureProj4Definition(source);
+                const converted = proj4(source, 'EPSG:4326', [x, y]);
+                return L.latLng(converted[1], converted[0]);
+            }
+            return null;
+        }
+
+        function getGeoTiffBounds(image) {
+            let bbox = null;
+            if (image.getBoundingBox) {
+                bbox = image.getBoundingBox();
+            }
+
+            if ((!bbox || bbox.length < 4) && image.getOrigin && image.getResolution) {
+                const origin = image.getOrigin();
+                const resolution = image.getResolution();
+                const west = origin[0];
+                const north = origin[1];
+                const east = west + resolution[0] * image.getWidth();
+                const south = north + resolution[1] * image.getHeight();
+                bbox = [west, south, east, north];
+            }
+
+            if (!bbox || bbox.length < 4) {
+                return null;
+            }
+
+            const west = Math.min(bbox[0], bbox[2]);
+            const east = Math.max(bbox[0], bbox[2]);
+            const south = Math.min(bbox[1], bbox[3]);
+            const north = Math.max(bbox[1], bbox[3]);
+            const source = getGeoTiffEpsg(image);
+            const sw = coordinateToLatLng(source, west, south);
+            const ne = coordinateToLatLng(source, east, north);
+            if (!sw || !ne) return null;
+            return L.latLngBounds(sw, ne);
+        }
+
+        function snapshotTiffStats(stats) {
+            return {
+                min: stats.count ? stats.min : 0,
+                max: stats.count ? stats.max : 0,
+                sum: stats.sum,
+                count: stats.count,
+                positiveCount: stats.positiveCount || 0,
+                greenDominantCount: stats.greenDominantCount || 0,
+                invalidCount: stats.invalidCount || 0,
+                pixelCount: stats.pixelCount || stats.count || 0
+            };
+        }
+
+        async function saveProcessedLocalMap(details) {
+            const now = new Date();
+            const dateMeta = getSelectedDateMetadata(now);
+            const key = `local_${dateMeta.date}_${now.getTime()}`;
+            const layerData = {
+                key,
+                sourceType: LOCAL_RENDER_SOURCE,
+                name: `${details.baseName} vNDVI`,
+                url: 'Local processed GeoTIFF',
+                date: dateMeta.date,
+                dateLabel: dateMeta.dateLabel,
+                fullDate: dateMeta.fullDate,
+                timestamp: dateMeta.timestamp,
+                type: 'vndvi',
+                sourceFile: details.fileName,
+                formula: details.mode === 'two-band' ? VNDVI_FORMULA_LABEL : 'Single-band vNDVI',
+                bands: details.mode === 'two-band' ? { red: FIXED_BANDS.red, green: FIXED_BANDS.green } : null,
+                sampleCount: details.sampleCount,
+                noDataValue: details.noDataValue,
+                bounds: serializeBounds(details.bounds),
+                width: details.width,
+                height: details.height,
+                mode: details.mode,
+                previewScale: details.previewScale,
+                stats: snapshotTiffStats(details.stats),
+                stageCounts: details.stageCounts
+            };
+
+            const record = {
+                key,
+                renderUrl: details.renderUrl,
+                values: details.values,
+                width: details.width,
+                height: details.height,
+                bounds: layerData.bounds,
+                mode: details.mode
+            };
+
+            let savedRender = false;
+            try {
+                await putProcessedMapData(record);
+                savedRender = true;
+            } catch (error) {
+                console.warn('Processed map render could not be saved to IndexedDB:', error);
+                if (details.renderUrl && details.renderUrl.length < 2500000) {
+                    layerData.renderUrl = details.renderUrl;
+                    layerData.hasEmbeddedRender = true;
+                    savedRender = true;
+                }
+            }
+
+            layerData.hasLocalRender = savedRender;
+            const savedLayers = readSavedLayers();
+            savedLayers.push(layerData);
+            writeSavedLayers(savedLayers);
+            loadSavedLayers();
+
+            return {
+                layerData,
+                savedRender
+            };
+        }
+
+        async function processLocalTiff() {
+            const input = document.getElementById('localTiffInput');
+            const file = input && input.files ? input.files[0] : null;
+
+            if (!file) {
+                updateTiffStatus('Choose a GeoTIFF first.', 'error');
+                showNotification('Choose a GeoTIFF first.', 'error');
+                return;
+            }
+
+            if (!window.GeoTIFF || !GeoTIFF.fromArrayBuffer) {
+                updateTiffStatus('GeoTIFF reader failed to load.', 'error');
+                showNotification('GeoTIFF reader failed to load.', 'error');
+                return;
+            }
+
+            if (!map) {
+                showSection('map');
+                await new Promise(resolve => setTimeout(resolve, 250));
+            }
+
+            try {
+                updateTiffStatus('Reading GeoTIFF and computing vNDVI...');
+                const arrayBuffer = await file.arrayBuffer();
+                const tiff = await GeoTIFF.fromArrayBuffer(arrayBuffer);
+                const image = await tiff.getImage();
+                const width = image.getWidth();
+                const height = image.getHeight();
+                const fileDirectory = image.getFileDirectory ? image.getFileDirectory() : {};
+                const sampleCount = image.getSamplesPerPixel
+                    ? image.getSamplesPerPixel()
+                    : Number(fileDirectory.SamplesPerPixel || 1);
+                const noDataValue = getNoDataValue(fileDirectory);
+
+                const previewScale = Math.min(1, Math.sqrt(MAX_PREVIEW_PIXELS / (width * height)));
+                const renderWidth = Math.max(1, Math.round(width * previewScale));
+                const renderHeight = Math.max(1, Math.round(height * previewScale));
+                const redBand = FIXED_BANDS.red - 1;
+                const greenBand = FIXED_BANDS.green - 1;
+                const requiredVndviBands = Math.max(FIXED_BANDS.red, FIXED_BANDS.green);
+                let samples;
+                let mode = 'two-band';
+
+                if (sampleCount >= requiredVndviBands) {
+                    samples = [redBand, greenBand];
+                } else if (sampleCount === 1) {
+                    samples = [0];
+                    mode = 'single-band';
+                } else {
+                    throw new Error(`GeoTIFF has ${sampleCount} band(s). Expected at least red band ${FIXED_BANDS.red} and green band ${FIXED_BANDS.green} for vNDVI.`);
+                }
+
+                const rasters = await image.readRasters({
+                    samples,
+                    width: renderWidth,
+                    height: renderHeight,
+                    interleave: false
+                });
+
+                const rasterList = Array.isArray(rasters) ? rasters : [rasters];
+                const singleBandScale = mode === 'single-band' ? getRasterScale(rasterList[0]) : 1;
+                const pixelCount = renderWidth * renderHeight;
+                const vndviValues = new Float32Array(pixelCount);
+                const rgba = new Uint8ClampedArray(pixelCount * 4);
+                const stageCounts = {};
+                LIFE_CYCLE_CLASSES.forEach(stage => { stageCounts[stage.label] = 0; });
+                const stats = {
+                    min: Infinity,
+                    max: -Infinity,
+                    sum: 0,
+                    count: 0,
+                    positiveCount: 0,
+                    greenDominantCount: 0,
+                    invalidCount: 0,
+                    pixelCount
+                };
+
+                for (let i = 0; i < pixelCount; i++) {
+                    let value = null;
+                    if (mode === 'two-band') {
+                        const redValue = Number(rasterList[0][i]);
+                        const greenValue = Number(rasterList[1][i]);
+                        const validRgb = [redValue, greenValue].every(Number.isFinite)
+                            && !isRasterNoData(redValue, noDataValue)
+                            && !isRasterNoData(greenValue, noDataValue);
+                        if (validRgb && greenValue > redValue) {
+                            stats.greenDominantCount += 1;
+                        }
+                        value = computeVndvi(redValue, greenValue, noDataValue);
+                    } else {
+                        const raw = Number(rasterList[0][i]);
+                        value = Number.isFinite(raw) && !isRasterNoData(raw, noDataValue)
+                            ? clamp(raw / singleBandScale, -1, 1)
+                            : null;
+                    }
+
+                    const offset = i * 4;
+                    if (value === null) {
+                        vndviValues[i] = NaN;
+                        rgba[offset + 3] = 0;
+                        stats.invalidCount += 1;
+                        continue;
+                    }
+
+                    vndviValues[i] = value;
+                    const displayValue = normalizeVndviForDisplay(value);
+                    const color = interpolatePseudocolor(displayValue);
+                    rgba[offset] = color[0];
+                    rgba[offset + 1] = color[1];
+                    rgba[offset + 2] = color[2];
+                    rgba[offset + 3] = 220;
+
+                    const stage = getLifeCycleStage(displayValue);
+                    stageCounts[stage.status] = (stageCounts[stage.status] || 0) + 1;
+                    stats.min = Math.min(stats.min, value);
+                    stats.max = Math.max(stats.max, value);
+                    stats.sum += value;
+                    stats.count += 1;
+                    if (value > 0) {
+                        stats.positiveCount += 1;
+                    }
+                }
+
+                const canvas = document.createElement('canvas');
+                canvas.width = renderWidth;
+                canvas.height = renderHeight;
+                const context = canvas.getContext('2d');
+                context.putImageData(new ImageData(rgba, renderWidth, renderHeight), 0, 0);
+                localTiffRenderUrl = canvas.toDataURL('image/png');
+                localTiffName = file.name.replace(/\.(tif|tiff)$/i, '') || 'vndvi_lifecycle';
+
+                let bounds = getGeoTiffBounds(image);
+                if (!bounds || !bounds.isValid()) {
+                    bounds = map.getBounds();
+                    updateTiffStatus('No usable georeference found. Preview placed in the current map view.', 'error');
+                }
+
+                if (window.tiffOverlay) {
+                    map.removeLayer(window.tiffOverlay);
+                }
+
+                window.tiffOverlay = L.imageOverlay(localTiffRenderUrl, bounds, {
+                    opacity: overlayOpacity,
+                    interactive: true
+                }).addTo(map);
+                window.tiffOverlay.getImageSize = () => L.point(renderWidth, renderHeight);
+                window.tiffVndviData = {
+                    values: vndviValues,
+                    width: renderWidth,
+                    height: renderHeight,
+                    bounds,
+                    mode
+                };
+                vndviDataCache = window.tiffVndviData;
+
+                map.fitBounds(bounds, { padding: [20, 20] });
+                document.getElementById('downloadTiffRenderBtn').disabled = false;
+                renderTiffStats(stats, stageCounts, mode, previewScale);
+                const savedMap = await saveProcessedLocalMap({
+                    baseName: localTiffName,
+                    fileName: file.name,
+                    renderUrl: localTiffRenderUrl,
+                    values: vndviValues,
+                    width: renderWidth,
+                    height: renderHeight,
+                    bounds,
+                    mode,
+                    previewScale,
+                    sampleCount,
+                    noDataValue,
+                    stats,
+                    stageCounts
+                });
+                const modeText = mode === 'two-band'
+                    ? `vNDVI ${VNDVI_FORMULA_LABEL} using red band ${FIXED_BANDS.red} and green band ${FIXED_BANDS.green}`
+                    : 'single-band vNDVI';
+                const saveText = savedMap.savedRender
+                    ? ` Auto-saved as ${savedMap.layerData.fullDate}.`
+                    : ' Metadata was saved, but the rendered PNG was too large for browser storage.';
+                updateTiffStatus(`${modeText} rendered on the map.${saveText}`, 'success');
+                showNotification('TIFF rendered and auto-saved.', 'success');
+                setTimeout(() => setGeoServerConfigCollapsed(true), 900);
+            } catch (error) {
+                console.error('Local GeoTIFF processing error:', error);
+                updateTiffStatus(error.message || 'Unable to process GeoTIFF.', 'error');
+                showNotification(error.message || 'Unable to process GeoTIFF.', 'error');
+            }
+        }
+
+        function renderTiffStats(stats, stageCounts, mode, previewScale) {
+            const statsPanel = document.getElementById('tiffStats');
+            if (!statsPanel) return;
+            const mean = stats.count ? stats.sum / stats.count : 0;
+            const min = stats.count ? stats.min : 0;
+            const max = stats.count ? stats.max : 0;
+            const dominant = Object.entries(stageCounts).sort((a, b) => b[1] - a[1])[0];
+            const positivePercent = stats.count ? (Number(stats.positiveCount || 0) / stats.count) * 100 : 0;
+            const greenDominantPercent = stats.count ? (Number(stats.greenDominantCount || 0) / stats.count) * 100 : 0;
+            const invalidPercent = stats.pixelCount ? (Number(stats.invalidCount || 0) / stats.pixelCount) * 100 : 0;
+            const modeLabel = mode === 'two-band' ? VNDVI_FORMULA_LABEL : 'Single-band render';
+            const scaleLabel = previewScale < 1 ? `${Math.round(previewScale * 100)}% preview` : 'Full preview';
+            statsPanel.innerHTML = `
+                <div class="tiff-stat"><strong>${mean.toFixed(3)}</strong><span>Mean vNDVI</span></div>
+                <div class="tiff-stat"><strong>${min.toFixed(3)}-${max.toFixed(3)}</strong><span>Range</span></div>
+                <div class="tiff-stat"><strong>${positivePercent.toFixed(1)}%</strong><span>Positive vNDVI</span></div>
+                <div class="tiff-stat"><strong>${greenDominantPercent.toFixed(1)}%</strong><span>Green &gt; Red</span></div>
+                <div class="tiff-stat"><strong>${dominant ? dominant[0] : 'None'}</strong><span>Dominant class</span></div>
+                <div class="tiff-stat"><strong>${invalidPercent.toFixed(1)}%</strong><span>No-data pixels</span></div>
+                <div class="tiff-stat"><strong>${scaleLabel}</strong><span>${modeLabel}</span></div>
+            `;
+            statsPanel.style.display = 'grid';
+        }
+
+        function downloadTiffRender() {
+            if (!localTiffRenderUrl) {
+                showNotification('Process a GeoTIFF first.', 'info');
+                return;
+            }
+            const link = document.createElement('a');
+            link.href = localTiffRenderUrl;
+            link.download = `${localTiffName}_vndvi_${formatTimestampForFile()}.png`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function clearLocalTiffLayer() {
+            if (window.tiffOverlay && map) {
+                map.removeLayer(window.tiffOverlay);
+            }
+            window.tiffOverlay = null;
+            window.tiffVndviData = null;
+            vndviDataCache = null;
+            localTiffRenderUrl = null;
+            const statsPanel = document.getElementById('tiffStats');
+            if (statsPanel) {
+                statsPanel.innerHTML = '';
+                statsPanel.style.display = 'none';
+            }
+            const button = document.getElementById('downloadTiffRenderBtn');
+            if (button) button.disabled = true;
+            updateTiffStatus('Local TIFF layer cleared.');
+        }
+
+        function getCachedVndviAt(lat, lng) {
+            const cache = window.tiffVndviData;
+            if (!cache || !cache.bounds || !cache.bounds.contains([lat, lng])) return null;
+
+            const west = cache.bounds.getWest();
+            const east = cache.bounds.getEast();
+            const north = cache.bounds.getNorth();
+            const south = cache.bounds.getSouth();
+            const xRatio = (lng - west) / (east - west);
+            const yRatio = (north - lat) / (north - south);
+            const pixelX = Math.floor(xRatio * cache.width);
+            const pixelY = Math.floor(yRatio * cache.height);
+
+            if (pixelX < 0 || pixelX >= cache.width || pixelY < 0 || pixelY >= cache.height) {
+                return null;
+            }
+
+            const value = cache.values[pixelY * cache.width + pixelX];
+            return Number.isFinite(value) ? value : null;
+        }
+
+        function updateCoordinateDisplay(latlng) {
+            if (!coordDisplay || !latlng) return;
+            const value = getCachedVndviAt(latlng.lat, latlng.lng);
+            const coordinateText = `Lat: ${latlng.lat.toFixed(5)}, Lng: ${latlng.lng.toFixed(5)}`;
+            if (value === null) {
+                coordDisplay.textContent = coordinateText;
+                return;
+            }
+
+            const stage = getLifeCycleStage(value);
+            coordDisplay.innerHTML = `${coordinateText} | vNDVI: ${value.toFixed(3)} | <span style="color:${stage.color}; font-weight:700;">${stage.status}</span>`;
+        }
+
+        // Toggle base layer visibility
+        function toggleBaseLayer() {
+            if (baseLayer) {
+                if (baseLayerVisible) {
+                    map.removeLayer(baseLayer);
+                    baseLayerVisible = false;
+                } else {
+                    map.addLayer(baseLayer);
+                    baseLayerVisible = true;
+                }
+            }
+        }
+
+        function toggleLegend() {
+            if (!map || !vndviLegendControl) return;
+            if (vndviLegendVisible) {
+                map.removeControl(vndviLegendControl);
+            } else {
+                vndviLegendControl.addTo(map);
+            }
+            vndviLegendVisible = !vndviLegendVisible;
+        }
+
+        function setLayerOpacity(opacity) {
+            if (geoServerLayer) {
+                geoServerLayer.setOpacity(opacity);
+            }
+            if (window.tiffOverlay) {
+                window.tiffOverlay.setOpacity(opacity);
+            }
+        }
+
+        // Load layer based on date selection
+        function loadDateLayer() {
+            const layerSelect = document.getElementById('layerSelect');
+            const geoserverUrl = document.getElementById('geoserverUrl').value.trim();
+            
+            currentDate = formatTimestampForFile();
+            currentLayerType = layerSelect ? layerSelect.value : 'vndvi';
+            
+            // Create layer key for storage
+            const layerKey = `${currentDate}_${currentLayerType}`;
+            
+            // Define layer mappings for different dates and types
+            const layerMappings = {
+                'january_vndvi': 'myworkspace:vndvi_january_2024',
+                'january_ndvi': 'myworkspace:ndvi_january_2024',
+                'january_temperature': 'myworkspace:temp_january_2024',
+                'january_precipitation': 'myworkspace:precip_january_2024',
+                'february_vndvi': 'myworkspace:vndvi_february_2024',
+                'february_ndvi': 'myworkspace:ndvi_february_2024',
+                'february_temperature': 'myworkspace:temp_february_2024',
+                'february_precipitation': 'myworkspace:precip_february_2024',
+                'march_vndvi': 'myworkspace:vndvi_march_2024',
+                'march_ndvi': 'myworkspace:ndvi_march_2024',
+                'march_temperature': 'myworkspace:temp_march_2024',
+                'march_precipitation': 'myworkspace:precip_march_2024',
+                'april_vndvi': 'myworkspace:vndvi_april_2024',
+                'april_ndvi': 'myworkspace:ndvi_april_2024',
+                'april_temperature': 'myworkspace:temp_april_2024',
+                'april_precipitation': 'myworkspace:precip_april_2024'
+            };
+            
+            const layerName = layerMappings[layerKey] || 'myworkspace:vndvi_labeled_georef';
+            
+            // Update the layer name input
+            document.getElementById('layerName').value = layerName;
+            
+            // Remove existing GeoServer layer if it exists
+            if (geoServerLayer) {
+                map.removeLayer(geoServerLayer);
+            }
+            
+            try {
+                // Add new GeoServer WMS layer
+                geoServerLayer = L.tileLayer.wms(geoserverUrl, {
+                    layers: layerName,
+                    format: 'image/png',
+                    transparent: true,
+                    version: '1.1.0'
+                }).addTo(map);
+                
+                // Store the layer for comparison
+                loadedLayers[layerKey] = {
+                    layer: geoServerLayer,
+                    date: currentDate,
+                    type: currentLayerType,
+                    name: layerName
+                };
+                
+                // Save layer to localStorage
+                saveLayerToLocalStorage(layerName, geoserverUrl, currentDate, currentLayerType);
+                
+                // Get layer bounds and fit map to them
+                geoServerLayer.on('load', function() {
+                    // Try to get bounds from layer
+                    const bounds = geoServerLayer.getBounds();
+                    if (bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [20, 20] });
+                    } else {
+                        // Fallback: Center on Philippines region
+                        map.setView([10.0, 125.0], 13);
+                    }
+                });
+
+                // Fallback if bounds not available
+                setTimeout(() => {
+                    map.setView([10.0, 125.0], 13);
+                }, 1500);
+                
+                // Show success message
+                showNotification(`Layer loaded: ${currentDate.charAt(0).toUpperCase() + currentDate.slice(1)} ${currentLayerType.toUpperCase()}`, 'success');
+                
+                // Update layer info display
+                updateLayerInfo();
+                
+                // Update saved layers display
+                loadSavedLayers();
+                
+            } catch (error) {
+                showNotification('Error loading layer: ' + error.message, 'error');
+                console.error('Layer loading error:', error);
+            }
+        }
+
+        // Show notification
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.style.cssText = `
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                background: ${type === 'success' ? '#48bb78' : type === 'error' ? '#f56565' : 'var(--accent)'};
+                color: white;
+                padding: 1rem;
+                border-radius: 8px;
+                z-index: 10000;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+                max-width: 300px;
+            `;
+            notification.innerHTML = `<i class="fas fa-${type === 'success' ? 'check' : type === 'error' ? 'exclamation-triangle' : 'info'}"></i> ${message}`;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                if (document.body.contains(notification)) {
+                    document.body.removeChild(notification);
+                }
+            }, 3000);
+        }
+
+        // Update layer information display
+        function updateLayerInfo() {
+            const layerInfo = document.getElementById('layerInfo');
+            if (!layerInfo) {
+                // Create layer info display
+                const infoDiv = document.createElement('div');
+                infoDiv.id = 'layerInfo';
+                infoDiv.style.cssText = `
+                    margin-top: 1rem;
+                    padding: 1rem;
+                    background: #f0f8ff;
+                    border-radius: 8px;
+                    border-left: 4px solid #48bb78;
+                `;
+                infoDiv.innerHTML = `
+                    <h4 style="color: #2d3748; margin-bottom: 0.5rem; font-size: 0.9rem;">
+                        <i class="fas fa-info-circle" style="margin-right: 0.5rem;"></i>
+                        Current Layer Information
+                    </h4>
+                    <div id="layerDetails"></div>
+                `;
+                const infoHost = document.querySelector('.geoserver-config .advanced-content') ||
+                    document.querySelector('.geoserver-config .config-content');
+                infoHost.appendChild(infoDiv);
+            }
+            
+            const layerDetails = document.getElementById('layerDetails');
+            const currentLayer = loadedLayers[`${currentDate}_${currentLayerType}`];
+            
+            if (currentLayer) {
+                layerDetails.innerHTML = `
+                    <p style="margin: 0.25rem 0; font-size: 0.8rem; color: #4a5568;">
+                        <strong>Date:</strong> ${currentLayer.date.charAt(0).toUpperCase() + currentLayer.date.slice(1)} 2024
+                    </p>
+                    <p style="margin: 0.25rem 0; font-size: 0.8rem; color: #4a5568;">
+                        <strong>Type:</strong> ${currentLayer.type.toUpperCase()}
+                    </p>
+                    <p style="margin: 0.25rem 0; font-size: 0.8rem; color: #4a5568;">
+                        <strong>Layer Name:</strong> ${currentLayer.name}
+                    </p>
+                `;
+            }
+        }
+
+        function setGeoServerConfigCollapsed(collapsed) {
+            const config = document.getElementById('geoserverConfig');
+            const toggleBtn = document.getElementById('toggleBtn');
+            if (!config || !toggleBtn) return;
+            
+            config.classList.toggle('collapsed', collapsed);
+            toggleBtn.classList.toggle('collapsed', collapsed);
+            
+            if (collapsed) {
+                toggleBtn.innerHTML = '<i class="fas fa-chevron-down"></i><span>Open</span>';
+                toggleBtn.setAttribute('aria-label', 'Open workspace panel');
+            } else {
+                toggleBtn.innerHTML = '<i class="fas fa-chevron-up"></i><span>Hide</span>';
+                toggleBtn.setAttribute('aria-label', 'Hide workspace panel');
+            }
+
+            if (map) {
+                setTimeout(() => map.invalidateSize(), 300);
+            }
+        }
+
+        // Toggle GeoServer Configuration Panel
+        function toggleGeoServerConfig() {
+            const config = document.getElementById('geoserverConfig');
+            if (!config) return;
+            setGeoServerConfigCollapsed(!config.classList.contains('collapsed'));
+        }
+
+        // Open GeoServer with confirmation
+        function openGeoServer(event) {
+            event.preventDefault();
+            
+            // Create custom alert dialog
+            const alertBox = document.createElement('div');
+            alertBox.style.cssText = `
+                position: fixed;
+                top: 50%;
+                left: 50%;
+                transform: translate(-50%, -50%);
+                background: white;
+                padding: 2rem;
+                border-radius: 15px;
+                box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+                z-index: 10000;
+                max-width: 500px;
+                text-align: center;
+            `;
+            
+            alertBox.innerHTML = `
+                <div style="margin-bottom: 1.5rem;">
+                    <i class="fas fa-info-circle" style="font-size: 3rem; color: var(--accent); margin-bottom: 1rem;"></i>
+                    <h2 style="color: #2d3748; margin-bottom: 1rem;">GeoServer Required</h2>
+                    <p style="color: #4a5568; line-height: 1.6;">
+                        Please start GeoServer first in the window search.<br>
+                        If you have already started the GeoServer, please click "Proceed".<br>
+                        If not, please click "Not Yet".
+                    </p>
+                </div>
+                <div style="display: flex; gap: 1rem; justify-content: center;">
+                    <button onclick="proceedToGeoServer()" style="
+                        padding: 0.75rem 2rem;
+                        background: linear-gradient(135deg, #1f7a7a 0%, #c7742f 100%);
+                        color: white;
+                        border: none;
+                        border-radius: 8px;
+                        font-weight: 600;
+                        cursor: pointer;
+                        transition: transform 0.2s;
+                    " onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+                        <i class="fas fa-check"></i> Proceed
+                    </button>
+                    <button onclick="closeAlert()" style="
+                        padding: 0.75rem 2rem;
+                        background: #e2e8f0;
+                        color: #4a5568;
+                        border: none;
+                        border-radius: 8px;
+                        font-weight: 600;
+                        cursor: pointer;
+                        transition: transform 0.2s;
+                    " onmouseover="this.style.transform='scale(1.05)'" onmouseout="this.style.transform='scale(1)'">
+                        <i class="fas fa-times"></i> Not Yet
+                    </button>
+                </div>
+            `;
+            
+            // Add backdrop
+            const backdrop = document.createElement('div');
+            backdrop.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100%;
+                height: 100%;
+                background: rgba(0,0,0,0.5);
+                z-index: 9999;
+            `;
+            
+            document.body.appendChild(backdrop);
+            document.body.appendChild(alertBox);
+            
+            // Store references for cleanup
+            window.currentAlertBox = alertBox;
+            window.currentBackdrop = backdrop;
+        }
+
+        // Proceed to GeoServer
+        function proceedToGeoServer() {
+            window.open('http://localhost:8080/geoserver/index.html', '_blank');
+            closeAlert();
+        }
+
+        // Close alert
+        function closeAlert() {
+            if (window.currentAlertBox) {
+                document.body.removeChild(window.currentAlertBox);
+                window.currentAlertBox = null;
+            }
+            if (window.currentBackdrop) {
+                document.body.removeChild(window.currentBackdrop);
+                window.currentBackdrop = null;
+            }
+        }
+
+        // Save layer to localStorage
+        function saveLayerToLocalStorage(layerName, geoserverUrl, date = null, type = 'wms') {
+            const savedLayers = readSavedLayers();
+            
+            // Get current date and time
+            const now = new Date();
+            const dateMeta = getSelectedDateMetadata(now);
+            const layerKey = `${type}_${dateMeta.date}`;
+            
+            const layerData = {
+                key: layerKey,
+                sourceType: 'wms',
+                name: layerName,
+                url: geoserverUrl,
+                date: dateMeta.date,
+                dateLabel: dateMeta.dateLabel,
+                fullDate: dateMeta.fullDate,
+                timestamp: dateMeta.timestamp,
+                type
+            };
+            
+            savedLayers.push(layerData);
+            writeSavedLayers(savedLayers);
+        }
+
+        // Load saved layers on page load
+        function loadSavedLayers() {
+            const savedLayersContainer = document.getElementById('savedLayersContainer');
+            const savedLayersTableBody = document.getElementById('savedLayersTableBody');
+            if (!savedLayersContainer || !savedLayersTableBody) return;
+            
+            const savedLayers = readSavedLayers().sort((a, b) => {
+                return new Date(b.timestamp || 0) - new Date(a.timestamp || 0);
+            });
+            
+            if (savedLayers.length === 0) {
+                savedLayersContainer.style.display = 'block';
+                savedLayersTableBody.innerHTML = `
+                    <tr>
+                        <td colspan="4" style="padding: 0.75rem; font-size: 0.82rem; color: #718096; text-align: center;">
+                            No saved processed layers yet.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+            
+            savedLayersContainer.style.display = 'block';
+            savedLayersTableBody.innerHTML = '';
+            
+                         savedLayers.forEach((layer, index) => {
+                 const tr = document.createElement('tr');
+                 tr.style.cssText = `border-bottom: 1px solid #cbd5e0; transition: background 0.2s;`;
+                 
+                 // Use fullDate if available, otherwise use the date field
+                 const displayDate = layer.fullDate || layer.dateLabel || layer.date || 'Unknown';
+                 const isLocal = layer.sourceType === LOCAL_RENDER_SOURCE;
+                 const displayUrl = isLocal
+                    ? (layer.sourceFile ? `Local GeoTIFF: ${layer.sourceFile}` : 'Local processed GeoTIFF')
+                    : (layer.url || '');
+                 const displayName = isLocal && layer.formula
+                    ? `${layer.name} (${layer.formula})`
+                    : (layer.name || 'Saved layer');
+                 
+                 tr.innerHTML = `
+                     <td style="padding: 0.5rem; font-size: 0.85rem; color: #2d3748;">
+                         ${escapeHtml(displayDate)}
+                     </td>
+                     <td style="padding: 0.5rem; font-size: 0.8rem; color: #4a5568; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(displayUrl)}">
+                         ${escapeHtml(displayUrl)}
+                     </td>
+                     <td style="padding: 0.5rem; font-size: 0.85rem; color: #4a5568;">
+                         ${escapeHtml(displayName)}
+                     </td>
+                     <td style="padding: 0.5rem; text-align: center;">
+                         <button onclick="loadSavedLayerFromTable('${layer.key}')" style="padding: 0.25rem 0.5rem; background: var(--accent); color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.8rem; margin-right: 0.25rem;">
+                             <i class="fas fa-eye"></i> View
+                         </button>
+                         <button onclick="removeSavedLayer('${layer.key}')" style="padding: 0.25rem 0.5rem; background: #f56565; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.8rem;">
+                             <i class="fas fa-trash"></i>
+                         </button>
+                     </td>
+                 `;
+                
+                tr.addEventListener('mouseover', () => {
+                    tr.style.background = '#f0fff4';
+                });
+                
+                tr.addEventListener('mouseout', () => {
+                    tr.style.background = 'transparent';
+                });
+                
+                savedLayersTableBody.appendChild(tr);
+            });
+        }
+
+        function getLayerStack() {
+            return JSON.parse(localStorage.getItem('layerStack') || '[]');
+        }
+
+        function saveLayerStack(stack) {
+            localStorage.setItem('layerStack', JSON.stringify(stack));
+        }
+
+        function loadLayerStack() {
+            renderLayerStack();
+            if (map) {
+                syncLayerStackToMap();
+            }
+        }
+
+        function addLayerToStack() {
+            const geoserverUrl = document.getElementById('geoserverUrl').value.trim();
+            const layerName = document.getElementById('layerName').value.trim();
+
+            if (!geoserverUrl || !layerName) {
+                showNotification('Enter GeoServer URL and Layer Name first.', 'error');
+                return;
+            }
+
+            const stack = getLayerStack();
+            const exists = stack.find(item => item.url === geoserverUrl && item.name === layerName);
+            if (exists) {
+                showNotification('Layer already in stack.', 'info');
+                return;
+            }
+
+            stack.push({
+                id: Date.now().toString(),
+                name: layerName,
+                url: geoserverUrl,
+                visible: false
+            });
+            saveLayerStack(stack);
+            renderLayerStack();
+            showNotification('Layer added to stack.', 'success');
+        }
+
+        function renderLayerStack() {
+            const list = document.getElementById('layerStackList');
+            if (!list) return;
+
+            const stack = getLayerStack();
+            list.innerHTML = '';
+
+            if (stack.length === 0) {
+                const empty = document.createElement('div');
+                empty.style.cssText = 'color:#718096; font-size:0.8rem;';
+                empty.textContent = 'No stacked layers yet.';
+                list.appendChild(empty);
+                return;
+            }
+
+            stack.forEach(item => {
+                const row = document.createElement('div');
+                row.className = 'layer-item';
+
+                const meta = document.createElement('div');
+                meta.className = 'layer-meta';
+
+                const name = document.createElement('div');
+                name.className = 'layer-name';
+                name.textContent = item.name;
+
+                const url = document.createElement('div');
+                url.className = 'layer-url';
+                url.textContent = item.url;
+                url.title = item.url;
+
+                meta.appendChild(name);
+                meta.appendChild(url);
+
+                const actions = document.createElement('div');
+                actions.className = 'layer-actions';
+
+                const toggleBtn = document.createElement('button');
+                toggleBtn.className = 'mini-btn secondary';
+                toggleBtn.innerHTML = item.visible ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
+                toggleBtn.title = item.visible ? 'Hide layer' : 'Show layer';
+                toggleBtn.addEventListener('click', () => toggleStackLayer(item.id));
+
+                const removeBtn = document.createElement('button');
+                removeBtn.className = 'mini-btn danger';
+                removeBtn.innerHTML = '<i class="fas fa-trash"></i>';
+                removeBtn.title = 'Remove layer from stack';
+                removeBtn.addEventListener('click', () => removeLayerFromStack(item.id));
+
+                actions.appendChild(toggleBtn);
+                actions.appendChild(removeBtn);
+
+                row.appendChild(meta);
+                row.appendChild(actions);
+                list.appendChild(row);
+            });
+        }
+
+        function toggleStackLayer(id) {
+            const stack = getLayerStack();
+            const item = stack.find(entry => entry.id === id);
+            if (!item) return;
+
+            if (!map) {
+                showNotification('Open the Interactive Map to render layers.', 'info');
+                return;
+            }
+
+            if (item.visible) {
+                if (layerStackLayers[id]) {
+                    map.removeLayer(layerStackLayers[id]);
+                    delete layerStackLayers[id];
+                }
+                item.visible = false;
+            } else {
+                try {
+                    const layer = L.tileLayer.wms(item.url, {
+                        layers: item.name,
+                        format: 'image/png',
+                        transparent: true,
+                        version: '1.1.0'
+                    }).addTo(map);
+                    layerStackLayers[id] = layer;
+                    item.visible = true;
+                } catch (error) {
+                    showNotification('Failed to load layer: ' + error.message, 'error');
+                    return;
+                }
+            }
+
+            saveLayerStack(stack);
+            renderLayerStack();
+        }
+
+        function removeLayerFromStack(id) {
+            const stack = getLayerStack();
+            const filtered = stack.filter(entry => entry.id !== id);
+
+            if (layerStackLayers[id] && map) {
+                map.removeLayer(layerStackLayers[id]);
+                delete layerStackLayers[id];
+            }
+
+            saveLayerStack(filtered);
+            renderLayerStack();
+        }
+
+        function syncLayerStackToMap() {
+            if (!map) return;
+            const stack = getLayerStack();
+            stack.forEach(item => {
+                if (item.visible && !layerStackLayers[item.id]) {
+                    const layer = L.tileLayer.wms(item.url, {
+                        layers: item.name,
+                        format: 'image/png',
+                        transparent: true,
+                        version: '1.1.0'
+                    }).addTo(map);
+                    layerStackLayers[item.id] = layer;
+                }
+            });
+        }
+        
+        // Load saved layer from table
+        function loadSavedLayerFromTable(key) {
+            const savedLayers = readSavedLayers();
+            const layerData = savedLayers.find(l => l.key === key);
+            if (layerData) {
+                if (!map) {
+                    showSection('map');
+                    setTimeout(() => loadSavedLayer(layerData), 150);
+                } else {
+                    showSection('map');
+                    loadSavedLayer(layerData);
+                }
+            }
+        }
+
+        // Load a saved layer
+        async function loadSavedLayer(layerData) {
+            if (layerData.sourceType === LOCAL_RENDER_SOURCE) {
+                await loadSavedLocalMap(layerData);
+                return;
+            }
+
+            // Set the input values
+            document.getElementById('geoserverUrl').value = layerData.url;
+            document.getElementById('layerName').value = layerData.name;
+            
+            // Remove existing GeoServer layer if it exists
+            if (geoServerLayer) {
+                map.removeLayer(geoServerLayer);
+            }
+            
+            try {
+                // Add new GeoServer WMS layer
+                geoServerLayer = L.tileLayer.wms(layerData.url, {
+                    layers: layerData.name,
+                    format: 'image/png',
+                    transparent: true,
+                    version: '1.1.0'
+                }).addTo(map);
+
+                // Get layer bounds and fit map to them
+                geoServerLayer.on('load', function() {
+                    const bounds = geoServerLayer.getBounds();
+                    if (bounds.isValid()) {
+                        map.fitBounds(bounds, { padding: [20, 20] });
+                    } else {
+                        map.setView([10.0, 125.0], 13);
+                    }
+                });
+
+                // Fallback
+                setTimeout(() => {
+                    map.setView([10.0, 125.0], 13);
+                }, 1500);
+                
+                const dateText = layerData.date ? layerData.date.charAt(0).toUpperCase() + layerData.date.slice(1) : 'Saved';
+                const typeText = layerData.type ? layerData.type.toUpperCase() : 'Layer';
+                showNotification(`Loaded: ${dateText} ${typeText}`, 'success');
+                
+            } catch (error) {
+                showNotification('Error loading layer: ' + error.message, 'error');
+                console.error('Layer loading error:', error);
+            }
+        }
+
+        async function loadSavedLocalMap(layerData) {
+            let storedMap = null;
+            try {
+                storedMap = await getProcessedMapData(layerData.key);
+            } catch (error) {
+                console.warn('Saved processed map data could not be loaded:', error);
+            }
+
+            const renderUrl = (storedMap && storedMap.renderUrl) || layerData.renderUrl;
+            if (!renderUrl) {
+                showNotification('Saved processed map image is not available in this browser.', 'error');
+                updateTiffStatus('Saved metadata was found, but the processed PNG data is missing.', 'error');
+                return;
+            }
+
+            const bounds = deserializeBounds(layerData.bounds || (storedMap && storedMap.bounds)) || map.getBounds();
+
+            if (window.tiffOverlay) {
+                map.removeLayer(window.tiffOverlay);
+            }
+
+            window.tiffOverlay = L.imageOverlay(renderUrl, bounds, {
+                opacity: overlayOpacity,
+                interactive: true
+            }).addTo(map);
+            window.tiffOverlay.getImageSize = () => L.point(
+                layerData.width || (storedMap && storedMap.width) || 1,
+                layerData.height || (storedMap && storedMap.height) || 1
+            );
+
+            localTiffRenderUrl = renderUrl;
+            localTiffName = (layerData.sourceFile || layerData.name || 'vndvi_lifecycle').replace(/\.(tif|tiff)$/i, '');
+            const button = document.getElementById('downloadTiffRenderBtn');
+            if (button) button.disabled = false;
+
+            const values = storedMap && storedMap.values;
+            if (values) {
+                window.tiffVndviData = {
+                    values,
+                    width: layerData.width || storedMap.width,
+                    height: layerData.height || storedMap.height,
+                    bounds,
+                    mode: layerData.mode || storedMap.mode || 'two-band'
+                };
+                vndviDataCache = window.tiffVndviData;
+            } else {
+                window.tiffVndviData = null;
+                vndviDataCache = null;
+            }
+
+            if (layerData.stats && layerData.stageCounts) {
+                renderTiffStats(
+                    layerData.stats,
+                    layerData.stageCounts,
+                    layerData.mode || 'two-band',
+                    layerData.previewScale || 1
+                );
+            }
+
+            map.fitBounds(bounds, { padding: [20, 20] });
+            updateTiffStatus(`Loaded saved local vNDVI map from ${layerData.fullDate || layerData.dateLabel || 'saved data'}.`, 'success');
+            showNotification('Saved local vNDVI map loaded.', 'success');
+        }
+
+
+        // Remove a saved layer
+        function removeSavedLayer(key) {
+            const savedLayers = readSavedLayers();
+            const removedLayer = savedLayers.find(l => l.key === key);
+            const filtered = savedLayers.filter(l => l.key !== key);
+            writeSavedLayers(filtered);
+            if (removedLayer && removedLayer.sourceType === LOCAL_RENDER_SOURCE) {
+                deleteProcessedMapData(key).catch(error => {
+                    console.warn('Processed map data could not be deleted:', error);
+                });
+            }
+            loadSavedLayers();
+            showNotification('Layer removed from saved list', 'info');
+        }
+
+        // Clear all saved layers
+        function clearAllSavedLayers() {
+            if (confirm('Are you sure you want to clear all saved layers?')) {
+                localStorage.removeItem('savedLayers');
+                clearProcessedMapStore().catch(error => {
+                    console.warn('Processed map storage could not be cleared:', error);
+                });
+                loadSavedLayers();
+                showNotification('All saved layers cleared', 'info');
+            }
+        }
+
+        // Search functionality
+        function searchLocation() {
+            const searchInput = document.getElementById('searchInput');
+            const query = searchInput.value.trim();
+            
+            if (!query) return;
+            
+            // Simple search implementation (you can enhance this with a geocoding service)
+            if (map) {
+                // For demo purposes, just show an alert
+                alert(`Searching for: ${query}\n\nNote: This is a demo. In a real implementation, you would integrate with a geocoding service like Nominatim or Google Maps Geocoding API.`);
+            }
+        }
+
+        // Reset map view
+        function resetMap() {
+            if (map) {
+                if (window.tiffVndviData && window.tiffVndviData.bounds) {
+                    map.fitBounds(window.tiffVndviData.bounds, { padding: [20, 20] });
+                } else {
+                    map.setView([10.0, 125.0], 13);
+                }
+            }
+        }
+
+        // Handle window resize
+        window.addEventListener('resize', function() {
+            if (map) {
+                setTimeout(() => map.invalidateSize(), 100);
+            }
+        });
+
+        // Get vNDVI value from WMS layer using GetFeatureInfo
+        async function getVndviFromWMS(lat, lng) {
+            if (!geoServerLayer) return null;
+
+            const geoserverUrl = document.getElementById('geoserverUrl').value.trim();
+            const layerName = document.getElementById('layerName').value.trim();
+            
+            if (!geoserverUrl || !layerName) return null;
+
+            // Construct GetFeatureInfo request
+            const bounds = map.getBounds();
+            const size = map.getSize();
+            const point = map.latLngToContainerPoint([lat, lng]);
+            const crs = map.options.crs;
+            const sw = crs.project(bounds.getSouthWest());
+            const ne = crs.project(bounds.getNorthEast());
+            const srs = crs.code || 'EPSG:3857';
+            
+            // Calculate pixel coordinates
+            const x = Math.floor(point.x);
+            const y = Math.floor(point.y);
+            
+            // Build GetFeatureInfo URL
+            const separator = geoserverUrl.includes('?') ? '&' : '?';
+            const getFeatureInfoUrl = `${geoserverUrl}${separator}` +
+                `SERVICE=WMS&` +
+                `VERSION=1.1.1&` +
+                `REQUEST=GetFeatureInfo&` +
+                `LAYERS=${encodeURIComponent(layerName)}&` +
+                `QUERY_LAYERS=${encodeURIComponent(layerName)}&` +
+                `STYLES=&` +
+                `BBOX=${sw.x},${sw.y},${ne.x},${ne.y}&` +
+                `FEATURE_COUNT=1&` +
+                `HEIGHT=${size.y}&` +
+                `WIDTH=${size.x}&` +
+                `FORMAT=image/png&` +
+                `INFO_FORMAT=application/json&` +
+                `X=${x}&` +
+                `Y=${y}&` +
+                `SRS=${encodeURIComponent(srs)}`;
+
+            try {
+                const response = await fetch(getFeatureInfoUrl);
+                if (!response.ok) return null;
+                
+                const data = await response.json();
+                // Try to extract vNDVI value from response
+                // This depends on how GeoServer returns the data
+                if (data.features && data.features.length > 0) {
+                    const props = data.features[0].properties;
+                    if (props) {
+                        for (let key in props) {
+                            if (!Object.prototype.hasOwnProperty.call(props, key)) continue;
+                            const lower = key.toLowerCase();
+                            if (lower.includes('vndvi') || lower.includes('ndvi')) {
+                                const value = parseFloat(props[key]);
+                                if (!isNaN(value)) return value;
+                            }
+                            if (lower === 'gray_index' || lower === 'gray' || lower === 'value' || lower === 'band_1' || lower === 'b1') {
+                                const value = parseFloat(props[key]);
+                                if (!isNaN(value)) return value;
+                            }
+                        }
+                    }
+                }
+            } catch (err) {
+                console.error('GetFeatureInfo error:', err);
+            }
+            
+            return null;
+        }
+
+        // Get vNDVI value from the processed local TIFF cache
+        async function getVndviFromImageOverlay(lat, lng) {
+            return getCachedVndviAt(lat, lng);
+        }
+
+    </script>
+</body>
+</html>
